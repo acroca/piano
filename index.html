@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Práctica de piano</title>
-  <link rel="stylesheet" href="practice.css?v=3">
+  <link rel="stylesheet" href="practice.css?v=4">
 </head>
 <body>
   <header>
@@ -20,6 +20,10 @@
   <main id="scroll"><div id="score"></div></main>
 
   <footer>
+    <div id="piano">
+      <div id="keyboard" role="img" aria-label="Teclado"></div>
+      <div id="legend"><span class="left">Mano izquierda</span><span class="right">Mano derecha</span></div>
+    </div>
     <div id="status" role="status"></div>
     <ul id="failures" hidden></ul>
     <div id="controls">
@@ -30,6 +34,7 @@
       <details>
         <summary>Ajustes</summary>
         <label class="check"><input id="any-octave" type="checkbox" checked> Aceptar las notas en otras octavas</label>
+        <label class="check"><input id="show-keyboard" type="checkbox" checked> Mostrar el teclado</label>
         <label>Volumen mínimo: <output id="min-level-value"></output>
           <input id="min-level" type="range" min="-90" max="-20" step="1">
         </label>
@@ -42,6 +47,6 @@
   <noscript>Esta página necesita JavaScript.</noscript>
   <script src="lib/opensheetmusicdisplay.min.js"></script>
   <!-- The CDN caches scripts for hours: raise ?v= here and in imports when they change. -->
-  <script type="module" src="practice.js?v=3"></script>
+  <script type="module" src="practice.js?v=4"></script>
 </body>
 </html>

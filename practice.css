@@ -57,3 +57,29 @@ details p { margin: 6px 0; font-size: 17px; color: #555; }
 details input[type="checkbox"] { width: 24px; height: 24px; vertical-align: -4px; }
 details .check { padding: 8px 0; }
 details input[type="range"] { width: 100%; max-width: 500px; height: 40px; }
+
+#piano { --left: #7a2fb8; --right: #0057b8; max-width: 1200px; margin: 0 auto 8px; }
+#keyboard { position: relative; height: clamp(90px, 15vh, 150px); }
+.key {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 6px;
+  background: #fff;
+  border: 1px solid #77777c;
+  border-radius: 0 0 6px 6px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.key.black { z-index: 1; height: 62%; background: #1c1c1e; font-size: 14px; }
+.key.left { color: #fff; background: var(--left); }
+.key.right { color: #fff; background: var(--right); }
+.key span { animation: press 0.35s ease-out; }
+@keyframes press { from { transform: translateY(-24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .key span { animation: none; } }
+#legend { display: flex; justify-content: space-between; margin-top: 4px; font-size: 16px; font-weight: 600; }
+#legend .left { color: var(--left); }
+#legend .right { color: var(--right); }

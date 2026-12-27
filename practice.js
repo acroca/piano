@@ -1,5 +1,6 @@
 import { ChordListener, HISTORY_SIZE } from "./listener.js?v=3";
 import { Follower } from "./follower.js?v=3";
+import { Keyboard } from "./keyboard.js";
 import { Score, midiName } from "./score.js";
 import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=2";
 
@@ -8,6 +9,7 @@ const LEVEL_SAMPLES = 2048;
 
 const $ = (id) => document.getElementById(id);
 const score = new Score($("score"));
+const keyboard = new Keyboard($("keyboard"));
 
 let hand = "both";
 let steps = [];
@@ -59,6 +61,8 @@ async function showSong(content) {
   }
   $("hands").hidden = score.staves.length !== 2;
   if ($("hands").hidden) hand = "both";
+  $("legend").hidden = $("hands").hidden;
+  keyboard.setRange(score.notes.map((n) => n.midi));
   restart();
   return true;
 }
@@ -129,9 +133,21 @@ function onAttack(attack) {
   setStatus(`✗ ${parts.join(" ")}`, "bad");
 }
 
+const isRightHand = (note) => note.staff === score.staves[0];
+
 function noteLabel(note) {
   if (score.staves.length !== 2 || hand !== "both") return note.name;
-  return `${note.name} (${note.staff === score.staves[0] ? "derecha" : "izquierda"})`;
+  return `${note.name} (${isRightHand(note) ? "derecha" : "izquierda"})`;
+}
+
+function markKeys(step) {
+  keyboard.mark(
+    (step?.notes ?? []).map((note) => ({
+      midi: note.midi,
+      hand: isRightHand(note) ? "right" : "left",
+      label: note.name.replace(/-?\d+$/, ""),
+    })),
+  );
 }
 
 function advance() {
@@ -141,6 +157,7 @@ function advance() {
 
 function showPosition() {
   $("skip").disabled = !audio || follower.finished;
+  markKeys(steps[follower.index]);
   const mark = score.highlight(steps[follower.index]);
   if (!mark) return;
   // Keep the current line in view, scrolling only when it changes or is hidden.
@@ -274,6 +291,10 @@ function showAudioInfo() {
 $("any-octave").addEventListener("change", () => {
   anyOctave = $("any-octave").checked;
   follower.anyOctave = anyOctave;
+});
+
+$("show-keyboard").addEventListener("change", () => {
+  $("piano").hidden = !$("show-keyboard").checked;
 });
 
 $("min-level").value = minLevel;

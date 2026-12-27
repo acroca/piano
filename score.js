@@ -36,13 +36,13 @@ export class Score {
   }
 
   // Steps with the notes of one staff, or of all of them if staff is null:
-  // [{ position, measure, midis, notes }].
+  // [{ position, measure, start, midis, notes }]. Times are in quarter notes from the beginning.
   steps(staff) {
     const steps = [];
     for (const note of this.notes) {
       if (staff !== null && note.staff !== staff) continue;
       let step = steps.at(-1);
-      if (step?.position !== note.position) steps.push((step = { position: note.position, measure: note.measure, midis: [], notes: [] }));
+      if (step?.position !== note.position) steps.push((step = { position: note.position, measure: note.measure, start: note.start, midis: [], notes: [] }));
       step.notes.push(note);
       if (!step.midis.includes(note.midi)) step.midis.push(note.midi);
     }
@@ -93,8 +93,15 @@ export class Score {
   #readNotes() {
     const cursor = this.#osmd.cursor;
     const notes = [];
+    this.measures = []; // [{ start, number }]
+    let measure = null;
     cursor.reset();
     for (let position = 0; !cursor.Iterator.EndReached; position++, cursor.next()) {
+      const start = cursor.Iterator.CurrentEnrolledTimestamp.RealValue * 4;
+      if (cursor.Iterator.CurrentMeasure !== measure) {
+        measure = cursor.Iterator.CurrentMeasure;
+        this.measures.push({ start, number: measure.MeasureNumberXML });
+      }
       for (const source of cursor.NotesUnderCursor()) {
         if (source.isRest() || source.IsGraceNote || !source.Pitch) continue;
         if (source.NoteTie && source.NoteTie.StartNote !== source) continue; // not struck again
@@ -102,6 +109,8 @@ export class Score {
         notes.push({
           source,
           position,
+          start,
+          beats: (source.NoteTie?.Duration ?? source.Length).RealValue * 4,
           midi: source.halfTone + 12,
           name: NAMES[FundamentalNote] + (ACCIDENTALS[AccidentalHalfTones] ?? "") + (Octave + 3),
           staff: source.ParentStaff.idInMusicSheet,

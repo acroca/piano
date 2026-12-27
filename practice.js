@@ -1,5 +1,5 @@
-import { ChordListener, HISTORY_SIZE } from "./listener.js";
-import { Follower } from "./follower.js";
+import { ChordListener, HISTORY_SIZE } from "./listener.js?v=3";
+import { Follower } from "./follower.js?v=3";
 import { Score, midiName } from "./score.js";
 import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=2";
 
@@ -13,6 +13,7 @@ let hand = "both";
 let steps = [];
 let results = []; // for each step: "clean", "corrected", "skipped" or undefined
 let follower = new Follower([]);
+let anyOctave = true; // accept the right notes in other octaves
 let audio = null; // { context, stream, analyser, samples, listener }
 let minLevel = -60;
 
@@ -82,6 +83,7 @@ function restart() {
   for (const button of document.querySelectorAll("[data-hand]")) button.setAttribute("aria-pressed", button.dataset.hand === hand);
   steps = score.steps(staffOf[hand]());
   follower = new Follower(steps);
+  follower.anyOctave = anyOctave;
   goTo(0);
 }
 
@@ -268,6 +270,11 @@ function showAudioInfo() {
     ` · Reducción de ruido: ${state(settings.noiseSuppression)}` +
     ` · Ganancia automática: ${state(settings.autoGainControl)}`;
 }
+
+$("any-octave").addEventListener("change", () => {
+  anyOctave = $("any-octave").checked;
+  follower.anyOctave = anyOctave;
+});
 
 $("min-level").value = minLevel;
 $("min-level").addEventListener("input", updateMinLevel);

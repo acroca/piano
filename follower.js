@@ -1,9 +1,13 @@
 // Follows the score: decides, attack by attack, whether the player struck the notes of the
-// current step, and waits there until they do.
+// current step, and stays there until they do.
 
 const HEARD = 0.2; // strength, relative to the loudest note of the attack, to accept a note
-const HEARD_HARMONIC = 0.03; // same, for a note hidden among the harmonics of a lower one
-const WRONG = 0.35; // same, to report a note that is not in the score
+const HEARD_LOW = 0.33; // same, for a note below LOW: the thump of the keys can look like a soft one
+const LOW = 48; // C3
+const HEARD_HARMONIC = 0.05; // same, for a note hidden among the harmonics of another one that was struck
+const WRONG = 0.3; // same, for a note that is not in the score to spoil the step
+const PIANO = 0; // piano likeness needed to accept an attack...
+const PIANO_WRONG = 1.5; // ...and to tell the player that it was wrong
 const TOGETHER_S = 0.7; // the notes of one step must all start within this time
 const ECHO_S = 0.6; // a note heard again, weaker, soon after its attack is the same key still sounding
 const ECHO_LEVEL = 0.75; // how strong that echo can be at first; it fades to 0 over ECHO_S
@@ -13,7 +17,11 @@ const FAINT = 0.1; // attacks this much weaker than the recent ones are ignored
 const SOUNDING_S = 1.5; // the harmonics of notes this recent are not reported as wrong notes
 const HARMONICS = [12, 19, 24, 28, 31, 34, 36]; // semitones above the played note
 
+const isHarmonicOf = (midi, others) => others.some((m) => HARMONICS.includes(midi - m));
+
 export class Follower {
+  anyOctave = true; // accept the right note in any octave
+
   // steps: [{ midis: [60, 64] }], in playing order.
   constructor(steps) {
     this.steps = steps;
@@ -26,69 +34,67 @@ export class Follower {
 
   goTo(index) {
     this.index = index;
-    this.heard = new Map(); // midi → time
+    this.heard = new Map(); // expected midi → time
     this.clean = true; // no mistakes in this step yet
-    this.doubtful = null; // time of an attempt where only notes hidden by harmonics were missing
     this.recent = new Map(); // midi → { time, strength } of its last attack
   }
 
+  // Whether striking "midi" is a right way to play the expected note.
+  #matches(midi, expected, octaves = 2) {
+    const distance = Math.abs(midi - expected);
+    return distance === 0 || (this.anyOctave && distance % 12 === 0 && distance <= 12 * octaves);
+  }
+
+  #isExpected(midi) {
+    return !this.finished && this.steps[this.index].midis.some((expected) => this.#matches(midi, expected));
+  }
+
+  // The keys that are right to strike now.
   expected() {
-    return new Set(this.finished ? [] : this.steps[this.index].midis);
+    const keys = new Set();
+    for (let midi = 21; midi <= 108; midi++) if (this.#isExpected(midi)) keys.add(midi);
+    return keys;
   }
 
   // Returns { index, heard, missing, wrong, done, clean } or null if the attack is ignored.
-  handle({ time, strengths }) {
-    if (this.finished) return null;
+  handle({ time, strengths, piano }) {
+    if (this.finished || piano < PIANO) return null;
     const total = Math.max(...strengths.values());
-    if (this.#isNoise(strengths, total)) return null;
     const fresh = this.#fresh(time, strengths, total);
     if (!fresh.size) return null;
 
-    const midis = this.steps[this.index].midis;
-    const isHarmonicOf = (midi, others) => others.some((m) => HARMONICS.includes(midi - m));
-    const sounding = [...midis, ...[...this.recent].filter(([, r]) => time - r.time < SOUNDING_S).map(([m]) => m)];
     for (const [midi, when] of this.heard) {
       if (time - when <= TOGETHER_S) continue;
       this.heard.delete(midi);
       this.clean = false; // an incomplete attempt
     }
-    for (const midi of midis) {
-      if (fresh.get(midi) >= total * (isHarmonicOf(midi, midis) ? HEARD_HARMONIC : HEARD)) this.heard.set(midi, time);
-    }
-    let missing = midis.filter((m) => !this.heard.has(m));
+    const struck = [...fresh].filter(([midi, s]) => s >= (midi < LOW ? HEARD_LOW : HEARD) * total).map(([midi]) => midi);
+    const isHeard = (expected) =>
+      struck.some((midi) => this.#matches(midi, expected)) ||
+      [...fresh].some(([midi, s]) => s >= HEARD_HARMONIC * total && this.#matches(midi, expected, 1) && isHarmonicOf(midi, struck));
+    const { midis } = this.steps[this.index];
+    for (const expected of midis) if (isHeard(expected)) this.heard.set(expected, time);
+
+    const sounding = [...struck, ...[...this.recent].filter(([, r]) => time - r.time < SOUNDING_S).map(([m]) => m)];
     const wrong = [...fresh]
-      .filter(([midi, s]) => s >= WRONG * total && !midis.includes(midi) && !isHarmonicOf(midi, sounding))
+      .filter(([midi, s]) => s >= (midi < LOW ? HEARD_LOW : WRONG) * total && !this.#isExpected(midi) && !isHarmonicOf(midi, sounding))
       .map(([midi]) => midi);
-
-    // Some notes can't be told apart from the harmonics of a lower one. Don't block the player:
-    // if they are the only ones missing twice in a row, trust the second attempt.
-    if (missing.length && !wrong.length && missing.every((m) => isHarmonicOf(m, midis))) {
-      if (this.doubtful !== null && time - this.doubtful > ECHO_S) missing = [];
-      else this.doubtful ??= time;
-    }
-
-    if (wrong.length) this.clean = false;
+    const missing = midis.filter((m) => !this.heard.has(m));
     const result = { index: this.index, heard: [...this.heard.keys()], missing, wrong, done: !missing.length && !wrong.length };
-    if (!result.done && !result.heard.length && !wrong.length) return null; // nothing recognizable
-    if (result.done) {
+
+    if (wrong.length) {
+      this.heard = new Map(); // the whole step has to be played again
+      if (piano < PIANO_WRONG) return null;
+      this.clean = false;
+    } else if (result.done) {
       result.clean = this.clean;
       this.index++;
       this.heard = new Map();
       this.clean = true;
-      this.doubtful = null;
+    } else if (!result.heard.length) {
+      return null; // nothing recognizable
     }
     return result;
-  }
-
-  // Noise spreads over many notes; a chord concentrates on a few.
-  #isNoise(strengths, loudest) {
-    let all = 0;
-    let expected = 0;
-    for (const [midi, strength] of strengths) {
-      all += strength;
-      if (this.steps[this.index].midis.includes(midi)) expected += strength;
-    }
-    return loudest < 0.12 * all && expected < 0.4 * all;
   }
 
   // The notes of an attack, without the ones that are only echoes of an earlier attack.
@@ -107,8 +113,7 @@ export class Follower {
     const fresh = without(ECHO_LEVEL);
     if (Math.max(0, ...fresh.values()) < HEARD * total) return new Map();
     // It is a new attack, so an expected note needs less to count as struck again.
-    const { midis } = this.steps[this.index];
-    for (const [midi, strength] of without(ECHO_LEVEL_IN_ATTACK)) if (midis.includes(midi)) fresh.set(midi, strength);
+    for (const [midi, strength] of without(ECHO_LEVEL_IN_ATTACK)) if (this.#isExpected(midi)) fresh.set(midi, strength);
     for (const [midi, strength] of fresh) if (strength >= HEARD * total) this.recent.set(midi, { time, strength });
     return fresh;
   }

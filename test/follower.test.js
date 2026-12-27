@@ -39,7 +39,7 @@ function addNote(out, rate, midi, start, hold) {
 }
 
 // Plays the song, with some steps replaced by other notes, and returns what the follower said.
-function play(rate, replaced = {}) {
+function play(rate, replaced = {}, anyOctave = true) {
   seed = 1;
   const seconds = SONG.reduce((sum, [beats]) => sum + beats * BEAT_S, 1.5);
   const audio = new Float32Array(HISTORY_SIZE + Math.round(seconds * rate));
@@ -52,6 +52,7 @@ function play(rate, replaced = {}) {
 
   const listener = new ChordListener(rate);
   const follower = new Follower(SONG.map(([, midis]) => ({ midis })));
+  follower.anyOctave = anyOctave;
   const results = [];
   const frame = Math.round(rate / 60);
   for (let end = HISTORY_SIZE; end <= audio.length; end += frame) {
@@ -75,6 +76,32 @@ for (const rate of [44100, 48000]) {
   const wrong = play(rate, { 2: [66] }); // F sharp instead of F
   assert.equal(wrong.results[2].done, false, `${rate} Hz: a wrong note stops the song`);
   assert.deepEqual(wrong.results[2].wrong, [66]);
+
+  const corrected = play(rate, { 2: [66], 3: [65], 4: [67] }); // F sharp, then the right F, then G
+  const [mistake, retry, next] = corrected.results.slice(2);
+  assert.ok(!mistake.done && retry.index === 2 && retry.done && !retry.clean, `${rate} Hz: waits for the right note`);
+  assert.ok(next.index === 3 && next.done);
+
+  const octaves = play(rate, { 0: [52, 36, 40, 43], 2: [53], 4: [79, 59, 67] });
+  assert.ok(octaves.follower.finished, `${rate} Hz: other octaves are accepted`);
+  const exact = play(rate, { 2: [53] }, false);
+  assert.equal(exact.results.find((r) => r.index === 2).done, false, `${rate} Hz: unless they are not wanted`);
+
+  // A voice gliding around C4, four syllables per second.
+  const voice = new Float32Array(HISTORY_SIZE + rate * 8);
+  let phase = 0;
+  for (let i = 0; i < rate * 8; i++) {
+    const t = i / rate;
+    phase += (2 * Math.PI * 262 * 2 ** (Math.sin(2 * Math.PI * 1.7 * t) / 4)) / rate;
+    const loudness = 0.1 * Math.max(0, Math.sin(2 * Math.PI * 2 * t)) ** 0.5;
+    for (let n = 1; n <= 10; n++) voice[HISTORY_SIZE + i] += (loudness * Math.sin(n * phase)) / n;
+  }
+  const talk = new ChordListener(rate);
+  const patient = new Follower([{ midis: [60] }]);
+  for (let end = HISTORY_SIZE; end <= voice.length; end += 735) {
+    talk.feed(voice.subarray(end - HISTORY_SIZE, end), end, () => patient.expected(), (attack) => patient.handle(attack));
+  }
+  assert.equal(patient.index, 0, `${rate} Hz: a voice is not taken for a piano`);
 
   const silence = new ChordListener(rate);
   const hiss = Float32Array.from({ length: HISTORY_SIZE * 4 }, () => 0.02 * noise());

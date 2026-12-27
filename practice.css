@@ -54,4 +54,6 @@ details[open] > :not(summary) { display: block; }
 summary { min-height: 48px; line-height: 48px; cursor: pointer; }
 details[open] { flex-basis: 100%; }
 details p { margin: 6px 0; font-size: 17px; color: #555; }
-details input { width: 100%; max-width: 500px; height: 40px; }
+details input[type="checkbox"] { width: 24px; height: 24px; vertical-align: -4px; }
+details .check { padding: 8px 0; }
+details input[type="range"] { width: 100%; max-width: 500px; height: 40px; }

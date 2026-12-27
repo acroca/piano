@@ -22,6 +22,8 @@ const RINGING = 0.8; // how much of the earlier sound (its power) still rings af
 const ITERATIONS = 30;
 const UNEXPECTED_COST = 0.35;
 
+const MAX_TUNING = 30; // cents
+
 const HOP_S = 0.0107; // attack detector step
 const FLUX_WINDOW = 1024;
 const FLUX_BANDS = 20;
@@ -50,6 +52,8 @@ export class ChordListener {
   #flux = [0, 0];
   #nextHop = null; // absolute position, in samples, of the next hop to analyse
   #lastAttack = -Infinity;
+  #tuning = 0; // of the whole piano, in cents
+  #tuningCount = 0;
   #pending = []; // attacks waiting for enough audio after them: { first, last, flux }
 
   constructor(sampleRate) {
@@ -68,8 +72,9 @@ export class ChordListener {
 
   // history: the latest HISTORY_SIZE samples. end: absolute position of the end of that buffer.
   // getExpected() returns the Set of expected MIDI notes. onAttack receives, in order and once
-  // there is enough audio after each attack, { time, strengths: Map(midi → strength) }, with
-  // the time in seconds on the clock of "end". It may change what getExpected() returns next.
+  // there is enough audio after each attack, { time, strengths: Map(midi → strength), piano },
+  // with the time in seconds on the clock of "end" and how much it sounds like a piano, from
+  // negative (a voice, a knock) to positive. It may change what getExpected() returns next.
   feed(history, end, getExpected, onAttack) {
     const start = end - history.length;
     const hop = Math.round(HOP_S * this.#rate);
@@ -83,8 +88,8 @@ export class ChordListener {
     while (this.#pending.length && this.#pending[0].last + after <= end) {
       const { first, last } = this.#pending.shift();
       if (first - this.#size < start) continue; // the page was stalled for too long
-      const strengths = this.#analyse(history, first - start, last - start, getExpected());
-      if (strengths) onAttack({ time: last / this.#rate, strengths });
+      const result = this.#analyse(history, first - start, last - start, getExpected());
+      if (result) onAttack({ time: last / this.#rate, ...result });
     }
   }
 
@@ -123,7 +128,7 @@ export class ChordListener {
     }
   }
 
-  // Strength of every note struck between two samples of the history, or null if it is too soft.
+  // The notes struck between two samples of the history, or null if they are too soft.
   #analyse(history, first, last, expected) {
     const before = this.#magnitudes(history, first - this.#size);
     const after = this.#magnitudes(history, last + Math.round(HAMMER_S * this.#rate));
@@ -134,15 +139,90 @@ export class ChordListener {
       power += target[k] ** 2;
     }
     if (10 * Math.log10(power / 3 + 1e-12) < this.minLevel) return null;
-    return explain(target, this.#templates, expected);
+    const strengths = explain(target, this.#templates, expected);
+    return { strengths, piano: this.#pianoLikeness(history, first, last, strengths, target) };
   }
 
-  // Amplitude spectrum, scaled so that a sine of amplitude 1 peaks at 1.
-  #magnitudes(history, from) {
-    for (let i = 0; i < this.#size; i++) this.#frame[i] = history[from + i] * this.#hann[i];
+  // A piano string keeps its pitch and fades slowly from the start, and a chord is a few clear
+  // notes at the pitches of the keyboard. A voice glides, swells and falls between the keys.
+  // The weights come from a logistic regression on recordings of pianos, speech and noises.
+  #pianoLikeness(history, first, last, strengths, target) {
+    const half = this.#size / 2;
+    const from = last + Math.round(HAMMER_S * this.#rate);
+    const before = this.#magnitudes(history, first - half, half);
+    const early = this.#magnitudes(history, from, half);
+    const late = this.#magnitudes(history, from + half, half);
+    let product = 0;
+    let earlyPower = 1e-12;
+    let latePower = 1e-12;
+    for (let k = 0; k < early.length; k++) {
+      const a = Math.max(0, early[k] ** 2 - 0.8 * before[k] ** 2);
+      const b = Math.max(0, late[k] ** 2 - 0.6 * before[k] ** 2);
+      product += Math.sqrt(a * b);
+      earlyPower += a;
+      latePower += b;
+    }
+    const steadiness = product / Math.sqrt(earlyPower * latePower);
+    const change = 10 * Math.log10(latePower / earlyPower);
+
+    const sorted = [...strengths.values()].sort((a, b) => b - a);
+    const all = sorted.reduce((a, b) => a + b, 1e-12);
+    const clearness = sorted.slice(0, 4).reduce((a, b) => a + b, 0) / all;
+
+    const offsets = this.#offsets(target, strengths);
+    if (steadiness > 0.9 && clearness > 0.6 && offsets.length) this.#updateTuning(offsets);
+    const mistuning = average(offsets.map(({ cents, weight }) => ({ value: Math.min(60, Math.abs(cents - this.#tuning)), weight })));
+
+    return (
+      10 * steadiness +
+      0.5 * clearness -
+      0.37 * Math.min(12, Math.max(0, change)) -
+      0.27 * Math.min(20, Math.max(0, -change - 6)) -
+      0.28 * mistuning -
+      4.3
+    );
+  }
+
+  // Follows the tuning of the piano: it may be a bit sharp or flat as a whole.
+  #updateTuning(offsets) {
+    const offset = average(offsets.map(({ cents, weight }) => ({ value: cents, weight })));
+    if (Math.abs(offset) > MAX_TUNING) return;
+    this.#tuningCount++;
+    this.#tuning += (offset - this.#tuning) / Math.min(20, this.#tuningCount + 2);
+  }
+
+  // How far, in cents, the harmonics of the strongest notes are from the pitch of their keys.
+  #offsets(target, strengths) {
+    const loudest = Math.max(...strengths.values());
+    const offsets = [];
+    for (const [midi, strength] of strengths) {
+      if (strength < 0.3 * loudest) continue;
+      const f0 = 440 * 2 ** ((midi - 69) / 12);
+      for (let n = 1; n <= 6; n++) {
+        const center = (n * f0 * Math.sqrt(1 + stretchOf(midi) * n * n) * this.#size) / this.#rate;
+        const reach = Math.max(1, center * 0.035);
+        let peak = Math.round(center);
+        for (let k = Math.ceil(center - reach); k <= center + reach; k++) if (target[k] > target[peak]) peak = k;
+        const [a, b, c] = [target[peak - 1], target[peak], target[peak + 1]];
+        if (!(b > a && b >= c)) continue;
+        const exact = peak + (0.5 * (a - c)) / (a - 2 * b + c);
+        const cents = 1200 * Math.log2(exact / center);
+        // Low partials are measured less precisely than high ones.
+        offsets.push({ cents, weight: b * Math.min(1, center / 100) });
+      }
+    }
+    return offsets;
+  }
+
+  // Amplitude spectrum, scaled so that a sine of amplitude 1 peaks at 1. "size" is the length
+  // of the window; the spectrum has the same bins for any of them.
+  #magnitudes(history, from, size = this.#size) {
+    const step = this.#size / size;
+    this.#frame.fill(0);
+    for (let i = 0; i < size; i++) this.#frame[i] = history[from + i] * this.#hann[i * step];
     this.#fft.realTransform(this.#spectrum, this.#frame);
     const out = new Float64Array(this.#bins);
-    for (let k = 0; k < this.#bins; k++) out[k] = (Math.hypot(this.#spectrum[2 * k], this.#spectrum[2 * k + 1]) * 4) / this.#size;
+    for (let k = 0; k < this.#bins; k++) out[k] = (Math.hypot(this.#spectrum[2 * k], this.#spectrum[2 * k + 1]) * 4) / size;
     return out;
   }
 }
@@ -180,6 +260,9 @@ function explain(target, templates, expected) {
   return new Map(Array.from(weights, (w, n) => [LOWEST + n, w]));
 }
 
+// Strings are stiff: their harmonics are a bit sharper than exact multiples.
+const stretchOf = (midi) => 0.0003 * 2 ** (Math.abs(midi - 45) / 14);
+
 // One template per note: its harmonics, as wide as the analysis window makes them.
 // Each template adds up to 1.
 function buildTemplates(size, bins, rate) {
@@ -187,7 +270,7 @@ function buildTemplates(size, bins, rate) {
   const values = [];
   for (let midi = LOWEST; midi <= HIGHEST; midi++) {
     const f0 = 440 * 2 ** ((midi - 69) / 12);
-    const stretch = 0.0003 * 2 ** (Math.abs(midi - 45) / 14);
+    const stretch = stretchOf(midi);
     const first = Math.max(0, Math.floor((f0 * size) / rate) - 4);
     const t = new Float64Array(bins - first);
     for (let n = 1; n <= PARTIALS; n++) {
@@ -204,6 +287,11 @@ function buildTemplates(size, bins, rate) {
     values.push(t.map((v) => v / sum));
   }
   return { from, values };
+}
+
+function average(items) {
+  const total = items.reduce((sum, { weight }) => sum + weight, 0);
+  return total ? items.reduce((sum, { value, weight }) => sum + value * weight, 0) / total : 0;
 }
 
 function hann(size) {

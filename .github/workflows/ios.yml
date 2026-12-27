@@ -1,0 +1,76 @@
+name: iPad app
+
+on:
+  push:
+    paths: [ios/**, .github/workflows/ios.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: xcodegen
+        working-directory: ios
+      - name: Test on a simulated iPad
+        working-directory: ios
+        run: |
+          id=$(xcrun simctl list devices available | grep iPad | grep -oE '[0-9A-F-]{36}' | head -1)
+          xcodebuild test -project Piano.xcodeproj -scheme Piano -destination "id=$id" -resultBundlePath build/Tests.xcresult -quiet
+      - name: Extract the screenshot
+        if: always()
+        working-directory: ios
+        run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/attachments
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots
+          path: ios/build/attachments
+
+  # AltStore signs the app with the Apple account of the user, so it is built unsigned.
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install xcodegen
+      - run: xcodegen
+        working-directory: ios
+      - name: Build
+        working-directory: ios
+        run: |
+          xcodebuild build -project Piano.xcodeproj -scheme Piano -configuration Release -sdk iphoneos \
+            -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO -quiet
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Piano.app Payload/
+          zip -qry Piano.ipa Payload
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ipa
+          path: ios/Piano.ipa
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ipa
+      - name: Replace the published app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view ipad || gh release create ipad --target "$GITHUB_SHA" --title "App para iPad" --notes "Ábrela con AltStore Classic para instalarla."
+          gh release upload ipad Piano.ipa --clobber

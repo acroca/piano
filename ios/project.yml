@@ -1,0 +1,54 @@
+# XcodeGen makes the Xcode project from this file: cd ios && xcodegen
+name: Piano
+options:
+  bundleIdPrefix: com.acroca
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  SWIFT_VERSION: "5.0"
+  MARKETING_VERSION: "1.0"
+  CURRENT_PROJECT_VERSION: "1"
+targets:
+  Piano:
+    type: application
+    platform: iOS
+    sources: [Piano]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.acroca.piano
+      TARGETED_DEVICE_FAMILY: "1,2"
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Piano/Info.plist
+      properties:
+        CFBundleDisplayName: Piano
+        CFBundleDevelopmentRegion: es
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        NSMicrophoneUsageDescription: Para escuchar el piano cuando no hay un teclado conectado. El audio no se graba ni se envía.
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Light
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+  PianoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Piano
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Piano:
+    build:
+      targets:
+        Piano: all
+        PianoTests: [test]
+    test:
+      targets: [PianoTests]

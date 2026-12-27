@@ -1,13 +1,18 @@
 // The songs: the built-in ones plus the scores the user opened, kept in localStorage.
 const KEY = "songs";
 const BUILT_IN = [
-  { id: "waltz", title: "Waltz", url: "scores/waltz.musicxml" },
+  { id: "waltz", title: "Waltz", url: "scores/waltz.musicxml?v=2" },
   { id: "ode-to-joy", title: "Himno a la alegría", url: "scores/ode-to-joy.musicxml" },
 ];
 
+// The waltz was first shared as a file with two wrong notes. Copies saved then are left out, so
+// that they don't hide the corrected one.
+const isOldWaltz = ({ title, content }) =>
+  title === "Waltz" && content.includes("J. A. Metcalf") && /<step>A<\/step><octave>5<\/octave><\/pitch><duration>6</.test(content);
+
 function savedSongs() {
   try {
-    return JSON.parse(localStorage.getItem(KEY)) ?? [];
+    return (JSON.parse(localStorage.getItem(KEY)) ?? []).filter((song) => !isOldWaltz(song));
   } catch {
     return [];
   }

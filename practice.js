@@ -3,7 +3,7 @@ import { Follower, TOGETHER_S } from "./follower.js?v=4";
 import { Keyboard } from "./keyboard.js";
 import { MidiInput, midiSupported } from "./midi.js?v=1";
 import { Score, midiName } from "./score.js";
-import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=2";
+import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=3";
 
 const COLORS = { clean: "#13812f", corrected: "#c25a00", skipped: "#9a9aa0" };
 const LEVEL_SAMPLES = 2048;

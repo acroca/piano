@@ -1,5 +1,6 @@
 // Follows the score: decides, attack by attack, whether the player struck the notes of the
-// current step, and stays there until they do.
+// current step, and stays there until they do. Attacks come from the microphone, as estimated
+// strengths, or from a MIDI keyboard, as the exact keys.
 
 const HEARD = 0.2; // strength, relative to the loudest note of the attack, to accept a note
 const HEARD_LOW = 0.33; // same, for a note below LOW: the thump of the keys can look like a soft one
@@ -8,7 +9,7 @@ const HEARD_HARMONIC = 0.05; // same, for a note hidden among the harmonics of a
 const WRONG = 0.3; // same, for a note that is not in the score to spoil the step
 const PIANO = 0; // piano likeness needed to accept an attack...
 const PIANO_WRONG = 1.5; // ...and to tell the player that it was wrong
-const TOGETHER_S = 0.7; // the notes of one step must all start within this time
+export const TOGETHER_S = 0.7; // the notes of one step must all start within this time
 const ECHO_S = 0.6; // a note heard again, weaker, soon after its attack is the same key still sounding
 const ECHO_LEVEL = 0.75; // how strong that echo can be at first; it fades to 0 over ECHO_S
 const ECHO_LEVEL_IN_ATTACK = 0.3; // same, when other notes prove that there is a new attack
@@ -56,6 +57,17 @@ export class Follower {
     return keys;
   }
 
+  // Exact keys pressed at once on a MIDI keyboard. Returns the same as handle().
+  press(midis, time) {
+    if (this.finished) return null;
+    this.#forgetOld(time);
+    for (const expected of this.steps[this.index].midis) {
+      if (midis.some((midi) => this.#matches(midi, expected))) this.heard.set(expected, time);
+    }
+    return this.#conclude(midis.filter((midi) => !this.#isExpected(midi)));
+  }
+
+  // An attack heard by the microphone.
   // Returns { index, heard, missing, wrong, done, clean } or null if the attack is ignored.
   handle({ time, strengths, piano }) {
     if (this.finished || piano < PIANO) return null;
@@ -63,11 +75,7 @@ export class Follower {
     const fresh = this.#fresh(time, strengths, total);
     if (!fresh.size) return null;
 
-    for (const [midi, when] of this.heard) {
-      if (time - when <= TOGETHER_S) continue;
-      this.heard.delete(midi);
-      this.clean = false; // an incomplete attempt
-    }
+    this.#forgetOld(time);
     const struck = [...fresh].filter(([midi, s]) => s >= (midi < LOW ? HEARD_LOW : HEARD) * total).map(([midi]) => midi);
     const isHeard = (expected) =>
       struck.some((midi) => this.#matches(midi, expected)) ||
@@ -79,12 +87,27 @@ export class Follower {
     const wrong = [...fresh]
       .filter(([midi, s]) => s >= (midi < LOW ? HEARD_LOW : WRONG) * total && !this.#isExpected(midi) && !isHarmonicOf(midi, sounding))
       .map(([midi]) => midi);
+    return this.#conclude(wrong, piano >= PIANO_WRONG);
+  }
+
+  // Drops the notes of this step that were struck too long ago to be together with a new one.
+  #forgetOld(time) {
+    for (const [midi, when] of this.heard) {
+      if (time - when <= TOGETHER_S) continue;
+      this.heard.delete(midi);
+      this.clean = false; // an incomplete attempt
+    }
+  }
+
+  // Moves on if the step is complete. "sure" tells whether the wrong notes can be reported.
+  #conclude(wrong, sure = true) {
+    const { midis } = this.steps[this.index];
     const missing = midis.filter((m) => !this.heard.has(m));
     const result = { index: this.index, heard: [...this.heard.keys()], missing, wrong, done: !missing.length && !wrong.length };
 
     if (wrong.length) {
       this.heard = new Map(); // the whole step has to be played again
-      if (piano < PIANO_WRONG) return null;
+      if (!sure) return null;
       this.clean = false;
     } else if (result.done) {
       result.clean = this.clean;

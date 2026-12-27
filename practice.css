@@ -47,6 +47,7 @@ button.primary, button[aria-pressed="true"] { color: #fff; background: #0057b8; 
 #failures { max-height: 22vh; margin: 0 0 10px; padding-left: 1.2em; overflow-y: auto; }
 
 #meter { position: relative; flex: 1; min-width: 100px; height: 16px; background: #e8e8ed; border-radius: 6px; overflow: hidden; }
+#source { flex: 1; font-weight: 600; color: #13692f; }
 #meter-fill { height: 100%; width: 0; background: #13692f; }
 #meter-mark { position: absolute; top: 0; width: 3px; height: 100%; background: #b01212; }
 details { position: relative; }

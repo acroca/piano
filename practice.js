@@ -106,7 +106,6 @@ function goTo(index) {
   clearTimeout(missingTimer);
   score.clearColors();
   results.forEach((result, i) => result && score.color(steps[i], COLORS[result]));
-  $("failures").hidden = true;
   showPosition();
   if (listening) setStatus("Toca las notas marcadas.");
   else setStatus("Pulsa Empezar y ponte a tocar. Para saltar a otro punto, pulsa una nota de la partitura.");
@@ -181,7 +180,7 @@ function markKeys(step) {
 
 function advance() {
   showPosition();
-  if (follower.finished) showResults();
+  if (follower.finished) setStatus("Fin.", "good");
 }
 
 function showPosition() {
@@ -195,21 +194,6 @@ function showPosition() {
   if (box.top < view.top || box.bottom > view.bottom) {
     $("scroll").scrollBy({ top: box.top - view.top - Math.max(20, (view.height - box.height) / 4), behavior: "smooth" });
   }
-}
-
-function showResults() {
-  const count = (result) => results.filter((r) => r === result).length;
-  const played = results.filter(Boolean).length;
-  const measures = new Map(); // measure → number of failed steps
-  results.forEach((r, i) => {
-    if (r && r !== "clean") measures.set(steps[i].measure, (measures.get(steps[i].measure) ?? 0) + 1);
-  });
-  setStatus(`Fin. ${Math.round((count("clean") / played) * 100)} % a la primera (${count("clean")} de ${played}).`, "good");
-  const lines = [...measures].map(([measure, n]) => `Compás ${measure}: ${n} ${n === 1 ? "fallo" : "fallos"}`);
-  $("failures").replaceChildren(
-    ...lines.map((text) => Object.assign(document.createElement("li"), { textContent: text })),
-  );
-  $("failures").hidden = !lines.length;
 }
 
 function setStatus(text, className = "") {

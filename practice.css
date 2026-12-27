@@ -44,7 +44,6 @@ button.primary, button[aria-pressed="true"] { color: #fff; background: #0057b8; 
 #status { min-height: 1.4em; margin-bottom: 8px; font-size: 28px; font-weight: 600; }
 .good { color: #13692f; }
 .bad { color: #b01212; }
-#failures { max-height: 22vh; margin: 0 0 10px; padding-left: 1.2em; overflow-y: auto; }
 
 #meter { position: relative; flex: 1; min-width: 100px; height: 16px; background: #e8e8ed; border-radius: 6px; overflow: hidden; }
 #source { flex: 1; font-weight: 600; color: #13692f; }

@@ -1,0 +1,57 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font: 20px/1.4 -apple-system, system-ui, sans-serif;
+  color: #111;
+  background: #fff;
+}
+
+header, #controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+header { padding: 10px 20px; border-bottom: 1px solid #d5d5da; }
+footer { padding: 10px 20px max(10px, env(safe-area-inset-bottom)); border-top: 1px solid #d5d5da; }
+
+button, .button, select {
+  font: inherit;
+  font-weight: 600;
+  min-height: 48px;
+  padding: 0 18px;
+  color: #111;
+  background: #e8e8ed;
+  border: 0;
+  border-radius: 10px;
+  touch-action: manipulation;
+}
+.button { display: inline-flex; align-items: center; cursor: pointer; }
+.button:focus-within { outline: 3px solid #0057b8; }
+.button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+select { max-width: 320px; }
+button:disabled { color: #8a8a8f; }
+button.primary, button[aria-pressed="true"] { color: #fff; background: #0057b8; }
+#hands { display: flex; margin-left: auto; }
+#hands button { border-radius: 0; }
+#hands button:first-child { border-radius: 10px 0 0 10px; }
+#hands button:last-child { border-radius: 0 10px 10px 0; }
+
+#scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+#score { position: relative; max-width: 1200px; margin: 0 auto; padding: 0 12px 40px; }
+
+#status { min-height: 1.4em; margin-bottom: 8px; font-size: 28px; font-weight: 600; }
+.good { color: #13692f; }
+.bad { color: #b01212; }
+#failures { max-height: 22vh; margin: 0 0 10px; padding-left: 1.2em; overflow-y: auto; }
+
+#meter { position: relative; flex: 1; min-width: 100px; height: 16px; background: #e8e8ed; border-radius: 6px; overflow: hidden; }
+#meter-fill { height: 100%; width: 0; background: #13692f; }
+#meter-mark { position: absolute; top: 0; width: 3px; height: 100%; background: #b01212; }
+details { position: relative; }
+details[open] > :not(summary) { display: block; }
+summary { min-height: 48px; line-height: 48px; cursor: pointer; }
+details[open] { flex-basis: 100%; }
+details p { margin: 6px 0; font-size: 17px; color: #555; }
+details input { width: 100%; max-width: 500px; height: 40px; }

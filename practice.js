@@ -1,0 +1,312 @@
+import { ChordListener, HISTORY_SIZE } from "./listener.js";
+import { Follower } from "./follower.js";
+import { Score, midiName } from "./score.js";
+import { listSongs, readSong, saveSong, songFromLink } from "./songs.js";
+
+const COLORS = { clean: "#13812f", corrected: "#c25a00", skipped: "#9a9aa0" };
+const LEVEL_SAMPLES = 2048;
+
+const $ = (id) => document.getElementById(id);
+const score = new Score($("score"));
+
+let hand = "both";
+let steps = [];
+let results = []; // for each step: "clean", "corrected", "skipped" or undefined
+let follower = new Follower([]);
+let audio = null; // { context, stream, analyser, samples, listener }
+let minLevel = -60;
+
+// --- Songs ---
+
+$("songs").addEventListener("change", () => openSong($("songs").value));
+
+$("file").addEventListener("change", async () => {
+  const file = $("file").files[0];
+  $("file").value = "";
+  if (file) await addSong(await readSong(file));
+});
+
+function fillSongs(selected) {
+  $("songs").replaceChildren(...listSongs().map(({ id, title }) => new Option(title, id, false, id === selected)));
+}
+
+// Shows a new score and keeps it on this device for the next visits.
+async function addSong(content) {
+  if (!(await showSong(content))) return;
+  const id = saveSong(score.title, content);
+  if (id === null) setStatus("No queda espacio para guardar esta partitura. Tendrás que abrirla otra vez la próxima vez.", "bad");
+  fillSongs(id);
+}
+
+async function openSong(id) {
+  const song = listSongs().find((s) => s.id === id) ?? listSongs()[0];
+  fillSongs(song.id);
+  try {
+    localStorage.setItem("last-song", song.id);
+  } catch {} // private browsing: the song just isn't remembered
+  await showSong(song.content ?? (await (await fetch(song.url)).text()));
+}
+
+async function showSong(content) {
+  stop("");
+  try {
+    await score.load(content);
+  } catch (error) {
+    console.error(error);
+    setStatus("No se ha podido leer la partitura. Tiene que ser un archivo MusicXML (.musicxml, .xml o .mxl).", "bad");
+    return false;
+  }
+  $("hands").hidden = score.staves.length !== 2;
+  if ($("hands").hidden) hand = "both";
+  restart();
+  return true;
+}
+
+// --- Following the score ---
+
+for (const button of document.querySelectorAll("[data-hand]")) {
+  button.addEventListener("click", () => {
+    hand = button.dataset.hand;
+    restart();
+  });
+}
+$("restart").addEventListener("click", restart);
+$("skip").addEventListener("click", skip);
+$("score").addEventListener("click", (event) => {
+  if (steps.length) goTo(score.nearestStep(steps, event.clientX, event.clientY));
+});
+
+const staffOf = { both: () => null, right: () => score.staves[0], left: () => score.staves[1] };
+
+function restart() {
+  for (const button of document.querySelectorAll("[data-hand]")) button.setAttribute("aria-pressed", button.dataset.hand === hand);
+  steps = score.steps(staffOf[hand]());
+  follower = new Follower(steps);
+  goTo(0);
+}
+
+// Starts again from a step, forgetting the results from there on.
+function goTo(index) {
+  results = results.slice(0, index);
+  if (index === 0) results = [];
+  follower.goTo(index);
+  score.clearColors();
+  results.forEach((result, i) => result && score.color(steps[i], COLORS[result]));
+  $("failures").hidden = true;
+  showPosition();
+  if (audio) setStatus("Toca las notas marcadas.");
+  else setStatus("Pulsa Empezar y ponte a tocar. Para saltar a otro punto, pulsa una nota de la partitura.");
+}
+
+function setResult(index, result) {
+  results[index] = result;
+  score.color(steps[index], COLORS[result]);
+}
+
+function skip() {
+  if (follower.finished) return;
+  setResult(follower.index, "skipped");
+  follower.goTo(follower.index + 1);
+  setStatus("Saltada.");
+  advance();
+}
+
+function onAttack(attack) {
+  const step = steps[follower.index];
+  const result = follower.handle(attack);
+  if (!result) return;
+  if (result.done) {
+    setResult(result.index, result.clean ? "clean" : "corrected");
+    setStatus("✓ Bien", "good");
+    advance();
+    return;
+  }
+  const parts = [];
+  if (result.wrong.length) parts.push(`Sobra ${result.wrong.map(midiName).join(", ")}.`);
+  if (result.missing.length) parts.push(`Falta ${step.notes.filter((n) => result.missing.includes(n.midi)).map(noteLabel).join(" y ")}.`);
+  setStatus(`✗ ${parts.join(" ")}`, "bad");
+}
+
+function noteLabel(note) {
+  if (score.staves.length !== 2 || hand !== "both") return note.name;
+  return `${note.name} (${note.staff === score.staves[0] ? "derecha" : "izquierda"})`;
+}
+
+function advance() {
+  showPosition();
+  if (follower.finished) showResults();
+}
+
+function showPosition() {
+  $("skip").disabled = !audio || follower.finished;
+  const mark = score.highlight(steps[follower.index]);
+  if (!mark) return;
+  // Keep the current line in view, scrolling only when it changes or is hidden.
+  const view = $("scroll").getBoundingClientRect();
+  const box = mark.getBoundingClientRect();
+  if (box.top < view.top || box.bottom > view.bottom) {
+    $("scroll").scrollBy({ top: box.top - view.top - Math.max(20, (view.height - box.height) / 4), behavior: "smooth" });
+  }
+}
+
+function showResults() {
+  const count = (result) => results.filter((r) => r === result).length;
+  const played = results.filter(Boolean).length;
+  const measures = new Map(); // measure → number of failed steps
+  results.forEach((r, i) => {
+    if (r && r !== "clean") measures.set(steps[i].measure, (measures.get(steps[i].measure) ?? 0) + 1);
+  });
+  setStatus(`Fin. ${Math.round((count("clean") / played) * 100)} % a la primera (${count("clean")} de ${played}).`, "good");
+  const lines = [...measures].map(([measure, n]) => `Compás ${measure}: ${n} ${n === 1 ? "fallo" : "fallos"}`);
+  $("failures").replaceChildren(
+    ...lines.map((text) => Object.assign(document.createElement("li"), { textContent: text })),
+  );
+  $("failures").hidden = !lines.length;
+}
+
+function setStatus(text, className = "") {
+  $("status").textContent = text;
+  $("status").className = className;
+}
+
+// --- Microphone ---
+
+$("start").addEventListener("click", () => (audio ? stop("Parado.") : start()));
+
+$("start").disabled = !navigator.mediaDevices?.getUserMedia || !window.AudioContext; // also without HTTPS
+
+async function start() {
+  $("start").disabled = true;
+  // Safari only starts an AudioContext created inside the tap handler, before any await.
+  const context = new AudioContext();
+  context.resume();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    await context.resume();
+  } catch (error) {
+    context.close();
+    $("start").disabled = false;
+    setStatus(microphoneError(error), "bad");
+    return;
+  }
+  const analyser = context.createAnalyser();
+  analyser.fftSize = HISTORY_SIZE;
+  // Muted output: makes sure the browser runs the analyser without playing the piano on the speaker.
+  const mute = context.createGain();
+  mute.gain.value = 0;
+  context.createMediaStreamSource(stream).connect(analyser).connect(mute).connect(context.destination);
+  const listener = new ChordListener(context.sampleRate);
+  listener.minLevel = minLevel;
+  audio = { context, stream, analyser, listener, samples: new Float32Array(HISTORY_SIZE) };
+
+  const interrupted = () => context === audio?.context && stop("El micrófono se ha interrumpido. Pulsa Empezar para continuar.", "bad");
+  context.addEventListener("statechange", () => context.state !== "running" && interrupted());
+  stream.getAudioTracks()[0].addEventListener("ended", interrupted);
+  navigator.wakeLock?.request("screen").catch(() => {}); // keep the screen on while playing
+
+  showAudioInfo();
+  $("start").textContent = "Parar";
+  $("start").disabled = false;
+  if (follower.finished) restart();
+  else goTo(follower.index);
+  requestAnimationFrame(update);
+}
+
+function stop(message, className) {
+  if (audio) {
+    const { context, stream } = audio;
+    audio = null;
+    stream.getTracks().forEach((track) => track.stop());
+    context.close();
+  }
+  $("start").textContent = "Empezar";
+  $("skip").disabled = true;
+  $("meter-fill").style.width = "0";
+  if (message) setStatus(message, className);
+}
+
+function update() {
+  if (!audio) return;
+  const { context, analyser, listener, samples } = audio;
+  const end = Math.round(context.currentTime * context.sampleRate);
+  analyser.getFloatTimeDomainData(samples);
+  listener.feed(samples, end, () => follower.expected(), onAttack);
+  $("meter-fill").style.width = `${meterPosition(levelDb(samples))}%`;
+  requestAnimationFrame(update);
+}
+
+function levelDb(samples) {
+  let sum = 0;
+  for (let i = samples.length - LEVEL_SAMPLES; i < samples.length; i++) sum += samples[i] ** 2;
+  return 10 * Math.log10(sum / LEVEL_SAMPLES + 1e-10);
+}
+
+const meterPosition = (level) => Math.min(100, Math.max(0, level + 100));
+
+function microphoneError(error) {
+  switch (error.name) {
+    case "NotAllowedError":
+      return "No hay permiso para usar el micrófono. En Safari, abre el menú de la página en la barra de direcciones, entra en los ajustes del sitio web, permite el micrófono y recarga la página.";
+    case "NotFoundError":
+      return "No se ha encontrado ningún micrófono en este dispositivo.";
+    case "NotReadableError":
+      return "Otra aplicación está usando el micrófono. Ciérrala y vuelve a pulsar Empezar.";
+    default:
+      return `No se ha podido abrir el micrófono (${error.name}: ${error.message}).`;
+  }
+}
+
+// Shows whether the device really applied the requested settings.
+function showAudioInfo() {
+  const settings = audio.stream.getAudioTracks()[0].getSettings();
+  const state = (value) => (value === undefined ? "sin datos" : value ? "activado" : "desactivado");
+  $("audio-info").textContent =
+    `${audio.context.sampleRate} Hz · Cancelación de eco: ${state(settings.echoCancellation)}` +
+    ` · Reducción de ruido: ${state(settings.noiseSuppression)}` +
+    ` · Ganancia automática: ${state(settings.autoGainControl)}`;
+}
+
+$("min-level").value = minLevel;
+$("min-level").addEventListener("input", updateMinLevel);
+function updateMinLevel() {
+  minLevel = Number($("min-level").value);
+  if (audio) audio.listener.minLevel = minLevel;
+  $("min-level-value").textContent = `${minLevel} dB`;
+  $("meter-mark").style.left = `${meterPosition(minLevel)}%`;
+}
+updateMinLevel();
+
+// --- Startup ---
+
+function lastSong() {
+  try {
+    return localStorage.getItem("last-song");
+  } catch {
+    return null;
+  }
+}
+
+async function openLinkOrLastSong() {
+  const linked = await songFromLink();
+  if (linked) {
+    history.replaceState(null, "", location.pathname + location.search);
+    await addSong(linked);
+  } else {
+    await openSong(lastSong());
+  }
+  if (!window.isSecureContext) {
+    setStatus("Esta página no usa HTTPS y el navegador no permite usar el micrófono. ", "bad");
+    const link = document.createElement("a");
+    link.href = location.href.replace(/^http:/, "https:");
+    link.textContent = "Abrir la versión segura (HTTPS)";
+    $("status").append(link);
+  } else if ($("start").disabled) {
+    setStatus("Este navegador no permite usar el micrófono desde una página web. Actualiza Safari o iPadOS.", "bad");
+  }
+}
+
+window.addEventListener("hashchange", openLinkOrLastSong);
+openLinkOrLastSong();

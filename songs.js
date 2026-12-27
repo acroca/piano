@@ -1,0 +1,52 @@
+// The songs: a built-in example plus the scores the user opened, kept in localStorage.
+const KEY = "songs";
+const EXAMPLES = [{ id: "ode-to-joy", title: "Himno a la alegría", url: "scores/ode-to-joy.musicxml" }];
+
+function savedSongs() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY)) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+// The user's own songs come first. Each song has either its content or a url.
+export const listSongs = () => [...savedSongs(), ...EXAMPLES];
+
+// Saves a song, replacing one with the same title. Returns its id, or null if there is no room.
+export function saveSong(title, content) {
+  const id = `saved:${title}`;
+  try {
+    localStorage.setItem(KEY, JSON.stringify([...savedSongs().filter((s) => s.id !== id), { id, title, content }]));
+    localStorage.setItem("last-song", id);
+    return id;
+  } catch {
+    return null;
+  }
+}
+
+// Reads a MusicXML file as text, or a compressed .mxl file as a binary string.
+export async function readSong(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return binary;
+  }
+  const utf16 = { 0xfeff: "utf-16be", 0xfffe: "utf-16le" }[(bytes[0] << 8) | bytes[1]];
+  return new TextDecoder(utf16 ?? "utf-8").decode(bytes);
+}
+
+// A link can carry a score after "#partitura=", as base64url of gzipped MusicXML. That part of
+// the address never leaves the device. Returns null if there is none or it is damaged.
+export async function songFromLink() {
+  const data = location.hash.match(/^#partitura=([\w-]+)/)?.[1];
+  if (!data) return null;
+  try {
+    const bytes = Uint8Array.from(atob(data.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    return await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+}

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prueba de detección de notas</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <section id="start">
+    <h1>Prueba de detección de notas</h1>
+    <p>Escucha el piano por el micrófono y muestra qué nota suena. El audio se procesa en este dispositivo: no se graba ni se envía.</p>
+    <p id="message" role="alert" hidden></p>
+    <button id="start-button" class="primary">Empezar</button>
+  </section>
+
+  <main id="app" hidden>
+    <nav>
+      <button id="free-tab">Modo libre</button>
+      <button id="test-tab">Modo prueba</button>
+    </nav>
+
+    <section id="free">
+      <div id="note" class="big">–</div>
+      <div id="note-en" class="medium">&nbsp;</div>
+      <dl>
+        <div><dt>Frecuencia</dt><dd id="freq">–</dd></div>
+        <div><dt>Desviación</dt><dd id="cents">–</dd></div>
+        <div><dt>Claridad</dt><dd id="clarity">–</dd></div>
+      </dl>
+      <p>Últimas notas contadas: <span id="history">ninguna</span></p>
+    </section>
+
+    <section id="test" hidden>
+      <p id="progress"></p>
+      <div id="target" class="big"></div>
+      <div id="target-en" class="medium"></div>
+      <p id="feedback" class="medium" aria-live="polite"></p>
+      <button id="skip">Saltar</button>
+    </section>
+
+    <section id="results" hidden>
+      <p>Acierto a la primera</p>
+      <div id="score" class="big"></div>
+      <p id="score-detail" class="medium"></p>
+      <ul id="failures"></ul>
+      <button id="repeat" class="primary">Repetir prueba</button>
+    </section>
+
+    <footer>
+      <div id="meter"><div id="meter-fill"></div><div id="meter-mark"></div></div>
+      <p>Nivel de entrada: <span id="level"></span></p>
+      <label>Volumen mínimo: <output id="min-level-value"></output>
+        <input id="min-level" type="range" min="-80" max="-10" step="1">
+      </label>
+      <label>Claridad mínima: <output id="min-clarity-value"></output>
+        <input id="min-clarity" type="range" min="50" max="99" step="1">
+      </label>
+      <p id="audio-info"></p>
+    </footer>
+  </main>
+
+  <noscript>Esta página necesita JavaScript.</noscript>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

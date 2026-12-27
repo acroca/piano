@@ -17,7 +17,11 @@ let test = null; // { targets, index, attempts, failures }
 $("start-button").addEventListener("click", start);
 
 if (!window.isSecureContext) {
-  stop("Esta página no usa HTTPS y el navegador no permite usar el micrófono. Ábrela con una dirección que empiece por https://");
+  stop("Esta página no usa HTTPS y el navegador no permite usar el micrófono. ");
+  const link = document.createElement("a");
+  link.href = location.href.replace(/^http:/, "https:");
+  link.textContent = "Abrir la versión segura (HTTPS)";
+  $("message").append(link);
   $("start-button").hidden = true;
 } else if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
   stop("Este navegador no permite usar el micrófono desde una página web. Actualiza Safari o iPadOS.");

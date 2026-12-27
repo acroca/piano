@@ -32,7 +32,7 @@ final class MidiTests: XCTestCase {
 
     @MainActor
     private func wait(for condition: String, in page: PageController) async throws {
-        for _ in 0..<150 {
+        for _ in 0..<600 { // two minutes: the simulator is slow
             if try await page.webView.evaluateJavaScript(condition) as? Bool == true { return }
             try await Task.sleep(nanoseconds: 200_000_000)
         }

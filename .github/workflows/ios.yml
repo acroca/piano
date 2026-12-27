@@ -29,6 +29,8 @@ jobs:
       - name: Build the tests
         working-directory: ios
         run: |
+          # Only apps with background audio may create the virtual keyboard of the test.
+          plutil -insert UIBackgroundModes -json '["audio"]' Piano/Info.plist
           xcodebuild build-for-testing -project Piano.xcodeproj -scheme Piano -destination "id=$IPAD" \
             -derivedDataPath build -quiet
       - name: Test

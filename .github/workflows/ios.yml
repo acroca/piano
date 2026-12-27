@@ -17,20 +17,30 @@ jobs:
       - run: brew install xcodegen
       - run: xcodegen
         working-directory: ios
-      - name: Test on a simulated iPad
-        working-directory: ios
+      - name: Start a simulated iPad
         run: |
           id=$(xcrun simctl list devices available | grep iPad | grep -oE '[0-9A-F-]{36}' | head -1)
-          xcodebuild test -project Piano.xcodeproj -scheme Piano -destination "id=$id" -resultBundlePath build/Tests.xcresult -quiet
-      - name: Extract the screenshot
-        if: always()
+          echo "IPAD=$id" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$id" -b
+      - name: Build the tests
         working-directory: ios
-        run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/attachments
-      - uses: actions/upload-artifact@v6
+        run: |
+          xcodebuild build-for-testing -project Piano.xcodeproj -scheme Piano -destination "id=$IPAD" \
+            -derivedDataPath build -quiet
+      - name: Test
+        timeout-minutes: 10
+        working-directory: ios
+        run: |
+          xcodebuild test-without-building -project Piano.xcodeproj -scheme Piano -destination "id=$IPAD" \
+            -derivedDataPath build -resultBundlePath build/Tests.xcresult -parallel-testing-enabled NO
+      - name: Take a screenshot
         if: always()
-        with:
-          name: screenshots
-          path: ios/build/attachments
+        run: |
+          xcrun simctl launch "$IPAD" com.acroca.piano
+          sleep 20
+          xcrun simctl io "$IPAD" screenshot screen.png
+          sips -Z 900 -s format jpeg -s formatOptions 50 screen.png --out screen.jpg
+          echo "Screenshot in base64:" && base64 -i screen.jpg
 
   # AltStore signs the app with the Apple account of the user, so it is built unsigned.
   build:
@@ -49,6 +59,8 @@ jobs:
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Piano.app Payload/
           zip -qry Piano.ipa Payload
+          find Payload -type f
+          plutil -p Payload/Piano.app/Info.plist
       - uses: actions/upload-artifact@v6
         with:
           name: ipa

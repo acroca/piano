@@ -14,7 +14,7 @@ final class MidiTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let page = try XCTUnwrap(scene.windows.first?.rootViewController as? PageController)
         try await wait(for: "!!document.querySelector('#keyboard .key span')", in: page)
-        _ = try await page.webView.evaluateJavaScript("document.getElementById('start').click()")
+        _ = try await page.webView.evaluateJavaScript("document.getElementById('start').click(); true")
         try await wait(for: "document.getElementById('source').textContent.includes('CASIO')", in: page)
 
         for word: UInt32 in [0x2090_4250, 0x2080_4200] { // F sharp 4 down and up
@@ -25,12 +25,6 @@ final class MidiTests: XCTestCase {
         }
         try await wait(for: "document.getElementById('last-key').textContent.includes('Fa♯4')", in: page)
         try await wait(for: "document.getElementById('status').textContent.includes('Sobra Fa♯4')", in: page)
-
-        let image = try await page.webView.takeSnapshot(configuration: nil)
-        let screenshot = XCTAttachment(image: image)
-        screenshot.name = "page"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
 
         MIDIEndpointDispose(keyboard)
         try await wait(for: "document.getElementById('status').textContent.includes('desconectado')", in: page)

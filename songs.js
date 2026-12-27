@@ -1,6 +1,9 @@
-// The songs: a built-in example plus the scores the user opened, kept in localStorage.
+// The songs: the built-in ones plus the scores the user opened, kept in localStorage.
 const KEY = "songs";
-const EXAMPLES = [{ id: "ode-to-joy", title: "Himno a la alegría", url: "scores/ode-to-joy.musicxml" }];
+const BUILT_IN = [
+  { id: "waltz", title: "Waltz", url: "scores/waltz.musicxml" },
+  { id: "ode-to-joy", title: "Himno a la alegría", url: "scores/ode-to-joy.musicxml" },
+];
 
 function savedSongs() {
   try {
@@ -10,8 +13,11 @@ function savedSongs() {
   }
 }
 
-// The user's own songs come first. Each song has either its content or a url.
-export const listSongs = () => [...savedSongs(), ...EXAMPLES];
+// Each song has either its content or a url. A saved song replaces the built-in one with its title.
+export function listSongs() {
+  const saved = savedSongs();
+  return [...BUILT_IN.filter((song) => !saved.some((s) => s.title === song.title)), ...saved];
+}
 
 // Saves a song, replacing one with the same title. Returns its id, or null if there is no room.
 export function saveSong(title, content) {

@@ -1,7 +1,7 @@
 import { ChordListener, HISTORY_SIZE } from "./listener.js";
 import { Follower } from "./follower.js";
 import { Score, midiName } from "./score.js";
-import { listSongs, readSong, saveSong, songFromLink } from "./songs.js";
+import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=2";
 
 const COLORS = { clean: "#13812f", corrected: "#c25a00", skipped: "#9a9aa0" };
 const LEVEL_SAMPLES = 2048;

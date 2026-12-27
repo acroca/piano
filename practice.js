@@ -1,8 +1,9 @@
 import { ChordListener, HISTORY_SIZE } from "./listener.js?v=3";
-import { Follower, TOGETHER_S } from "./follower.js?v=4";
-import { Keyboard } from "./keyboard.js";
+import { Follower, TOGETHER_S } from "./follower.js?v=5";
+import { FallingNotes } from "./falling.js?v=1";
+import { Keyboard } from "./keyboard.js?v=2";
 import { MidiInput, midiSupported } from "./midi.js?v=1";
-import { Score, midiName } from "./score.js";
+import { Score, midiName } from "./score.js?v=2";
 import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=3";
 
 const COLORS = { clean: "#13812f", corrected: "#c25a00", skipped: "#9a9aa0" };
@@ -12,8 +13,10 @@ const WRONG_SHOWN_S = 1.5; // a wrong key stays on screen this long before repor
 const $ = (id) => document.getElementById(id);
 const score = new Score($("score"));
 const keyboard = new Keyboard($("keyboard"));
+const falling = new FallingNotes($("falling"), keyboard, (index) => goTo(index));
 
 let hand = "both";
+let view = remembered("view") === "falling" ? "falling" : "score";
 let steps = [];
 let results = []; // for each step: "clean", "corrected", "skipped" or undefined
 let follower = new Follower([]);
@@ -51,9 +54,7 @@ async function addSong(content) {
 async function openSong(id) {
   const song = listSongs().find((s) => s.id === id) ?? listSongs()[0];
   fillSongs(song.id);
-  try {
-    localStorage.setItem("last-song", song.id);
-  } catch {} // private browsing: the song just isn't remembered
+  remember("last-song", song.id);
   await showSong(song.content ?? (await (await fetch(song.url)).text()));
 }
 
@@ -72,6 +73,45 @@ async function showSong(content) {
   keyboard.setRange(score.notes.map((n) => n.midi));
   restart();
   return true;
+}
+
+// Small choices kept for the next visit. In private browsing they just aren't remembered.
+function remember(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
+function remembered(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+// --- Score or falling notes ---
+
+for (const button of document.querySelectorAll("[data-view]")) {
+  button.addEventListener("click", () => {
+    remember("view", button.dataset.view);
+    setView(button.dataset.view);
+  });
+}
+
+// The falling notes cover the score, which stays drawn underneath: it can't be drawn while hidden.
+function setView(newView) {
+  view = newView;
+  for (const button of document.querySelectorAll("[data-view]")) button.setAttribute("aria-pressed", button.dataset.view === view);
+  document.body.classList.toggle("falling", view === "falling");
+  $("falling").hidden = view !== "falling";
+  $("scroll").inert = view === "falling";
+  updateKeyboard();
+}
+
+// The falling notes need the keyboard to fall on.
+function updateKeyboard() {
+  $("piano").hidden = view !== "falling" && !$("show-keyboard").checked;
 }
 
 // --- Following the score ---
@@ -95,6 +135,7 @@ function restart() {
   steps = score.steps(staffOf[hand]());
   follower = new Follower(steps);
   follower.anyOctave = anyOctave;
+  falling.setSong(steps, score.measures, describeKey);
   goTo(0);
 }
 
@@ -108,7 +149,7 @@ function goTo(index) {
   results.forEach((result, i) => result && score.color(steps[i], COLORS[result]));
   showPosition();
   if (listening) setStatus("Toca las notas marcadas.");
-  else setStatus("Pulsa Empezar y ponte a tocar. Para saltar a otro punto, pulsa una nota de la partitura.");
+  else setStatus("Pulsa Empezar y ponte a tocar. Para saltar a otro punto, pulsa una nota.");
 }
 
 function setResult(index, result) {
@@ -168,14 +209,10 @@ function noteLabel(note) {
   return `${note.name} (${isRightHand(note) ? "derecha" : "izquierda"})`;
 }
 
+const describeKey = (note) => ({ hand: isRightHand(note) ? "right" : "left", label: note.name.replace(/-?\d+$/, "") });
+
 function markKeys(step) {
-  keyboard.mark(
-    (step?.notes ?? []).map((note) => ({
-      midi: note.midi,
-      hand: isRightHand(note) ? "right" : "left",
-      label: note.name.replace(/-?\d+$/, ""),
-    })),
-  );
+  keyboard.mark((step?.notes ?? []).map((note) => ({ midi: note.midi, ...describeKey(note) })));
 }
 
 function advance() {
@@ -186,6 +223,7 @@ function advance() {
 function showPosition() {
   $("skip").disabled = !listening || follower.finished;
   markKeys(steps[follower.index]);
+  falling.show(follower.index);
   const mark = score.highlight(steps[follower.index]);
   if (!mark) return;
   // Keep the current line in view, scrolling only when it changes or is hidden.
@@ -370,9 +408,7 @@ $("use-midi").addEventListener("change", () => {
   if (listening) stop("Pulsa Empezar para continuar.");
 });
 
-$("show-keyboard").addEventListener("change", () => {
-  $("piano").hidden = !$("show-keyboard").checked;
-});
+$("show-keyboard").addEventListener("change", updateKeyboard);
 
 $("min-level").value = minLevel;
 $("min-level").addEventListener("input", updateMinLevel);
@@ -386,21 +422,13 @@ updateMinLevel();
 
 // --- Startup ---
 
-function lastSong() {
-  try {
-    return localStorage.getItem("last-song");
-  } catch {
-    return null;
-  }
-}
-
 async function openLinkOrLastSong() {
   const linked = await songFromLink();
   if (linked) {
     history.replaceState(null, "", location.pathname + location.search);
     await addSong(linked);
   } else {
-    await openSong(lastSong());
+    await openSong(remembered("last-song"));
   }
   if (!window.isSecureContext) {
     setStatus("Esta página no usa HTTPS y el navegador no permite usar el micrófono ni el MIDI. ", "bad");
@@ -413,5 +441,6 @@ async function openLinkOrLastSong() {
   }
 }
 
+setView(view);
 window.addEventListener("hashchange", openLinkOrLastSong);
 openLinkOrLastSong();

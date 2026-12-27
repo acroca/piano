@@ -10,20 +10,27 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="practice.css?v=6">
+  <link rel="stylesheet" href="practice.css?v=7">
 </head>
 <body>
   <header>
-    <label>Canción <select id="songs"></select></label>
-    <label class="button">Abrir partitura…<input id="file" type="file" accept=".musicxml,.xml,.mxl,application/vnd.recordare.musicxml,application/xml"></label>
-    <div id="hands" role="group" aria-label="Manos">
+    <select id="songs" aria-label="Canción"></select>
+    <label class="button">Abrir…<input aria-label="Abrir una partitura" id="file" type="file" accept=".musicxml,.xml,.mxl,application/vnd.recordare.musicxml,application/xml"></label>
+    <div id="views" class="choice" role="group" aria-label="Vista">
+      <button data-view="score" aria-pressed="true">Partitura</button>
+      <button data-view="falling" aria-pressed="false">Notas que caen</button>
+    </div>
+    <div id="hands" class="choice" role="group" aria-label="Manos">
       <button data-hand="both" aria-pressed="true">Dos manos</button>
       <button data-hand="left" aria-pressed="false">Izquierda</button>
       <button data-hand="right" aria-pressed="false">Derecha</button>
     </div>
   </header>
 
-  <main id="scroll"><div id="score"></div></main>
+  <main>
+    <div id="scroll"><div id="score"></div></div>
+    <canvas id="falling" role="img" aria-label="Notas que caen hacia el teclado" hidden></canvas>
+  </main>
 
   <footer>
     <div id="piano">
@@ -41,7 +48,7 @@
         <summary>Ajustes</summary>
         <label class="check"><input id="any-octave" type="checkbox" checked> Aceptar las notas en otras octavas</label>
         <label class="check"><input id="use-midi" type="checkbox" checked> Usar el teclado MIDI si está conectado</label>
-        <label class="check"><input id="show-keyboard" type="checkbox" checked> Mostrar el teclado</label>
+        <label class="check"><input id="show-keyboard" type="checkbox" checked> Mostrar el teclado debajo de la partitura</label>
         <label>Volumen mínimo del micrófono: <output id="min-level-value"></output>
           <input id="min-level" type="range" min="-90" max="-20" step="1">
         </label>
@@ -55,6 +62,6 @@
   <noscript>Esta página necesita JavaScript.</noscript>
   <script src="lib/opensheetmusicdisplay.min.js"></script>
   <!-- The CDN caches scripts for hours: raise ?v= here and in imports when they change. -->
-  <script type="module" src="practice.js?v=7"></script>
+  <script type="module" src="practice.js?v=8"></script>
 </body>
 </html>

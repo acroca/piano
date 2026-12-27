@@ -30,15 +30,19 @@ button, .button, select {
 .button { display: inline-flex; align-items: center; cursor: pointer; }
 .button:focus-within { outline: 3px solid #0057b8; }
 .button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-select { max-width: 320px; }
+select { max-width: 230px; }
 button:disabled { color: #8a8a8f; }
 button.primary, button[aria-pressed="true"] { color: #fff; background: #0057b8; }
-#hands { display: flex; margin-left: auto; }
-#hands button { border-radius: 0; }
-#hands button:first-child { border-radius: 10px 0 0 10px; }
-#hands button:last-child { border-radius: 0 10px 10px 0; }
+.choice { display: flex; }
+.choice button { padding: 0 14px; border-radius: 0; }
+.choice button:first-child { border-radius: 10px 0 0 10px; }
+.choice button:last-child { border-radius: 0 10px 10px 0; }
+#hands { margin-left: auto; }
 
-#scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+main { position: relative; flex: 1; min-height: 0; }
+#scroll { height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+#falling { position: absolute; inset: 0; width: 100%; height: 100%; background: #15181f; touch-action: none; }
+.falling footer { padding-top: 0; border-top: 0; }
 #score { position: relative; max-width: 1200px; margin: 0 auto; padding: 0 12px 40px; }
 
 #status { min-height: 1.4em; margin-bottom: 8px; font-size: 28px; font-weight: 600; }

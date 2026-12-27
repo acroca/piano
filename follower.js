@@ -77,9 +77,12 @@ export class Follower {
 
     this.#forgetOld(time);
     const struck = [...fresh].filter(([midi, s]) => s >= (midi < LOW ? HEARD_LOW : HEARD) * total).map(([midi]) => midi);
+    // A note hidden among harmonics counts only if no other key explains the sound better.
+    const strays = [...fresh].filter(([midi]) => !this.#isExpected(midi) && !isHarmonicOf(midi, struck)).map(([, s]) => s);
+    const hiddenLevel = Math.max(HEARD_HARMONIC * total, ...strays);
     const isHeard = (expected) =>
       struck.some((midi) => this.#matches(midi, expected)) ||
-      [...fresh].some(([midi, s]) => s >= HEARD_HARMONIC * total && this.#matches(midi, expected, 1) && isHarmonicOf(midi, struck));
+      [...fresh].some(([midi, s]) => s >= hiddenLevel && this.#matches(midi, expected, 1) && isHarmonicOf(midi, struck));
     const { midis } = this.steps[this.index];
     for (const expected of midis) if (isHeard(expected)) this.heard.set(expected, time);
 

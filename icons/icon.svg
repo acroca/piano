@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#0057b8"/>
+  <!-- Two beamed notes -->
+  <g fill="#fff">
+    <path d="M196 74 336 46v36L196 110z"/>
+    <path d="M196 74h15v112h-15zM321 46h15v112h-15z"/>
+    <ellipse cx="184" cy="188" rx="29" ry="21" transform="rotate(-20 184 188)"/>
+    <ellipse cx="309" cy="160" rx="29" ry="21" transform="rotate(-20 309 160)"/>
+  </g>
+  <!-- Keys -->
+  <rect y="244" width="512" height="268" fill="#fff"/>
+  <rect x="192" y="244" width="128" height="268" fill="#ffb300"/>
+  <path d="M64 244v268M192 244v268M320 244v268M448 244v268" stroke="#1c1c1e" stroke-width="8"/>
+  <path d="M24 244h80v144a12 12 0 0 1-12 12H36a12 12 0 0 1-12-12zM152 244h80v144a12 12 0 0 1-12 12h-56a12 12 0 0 1-12-12zM280 244h80v144a12 12 0 0 1-12 12h-56a12 12 0 0 1-12-12zM408 244h80v144a12 12 0 0 1-12 12h-56a12 12 0 0 1-12-12z" fill="#1c1c1e"/>
+</svg>

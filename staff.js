@@ -1,5 +1,5 @@
 // Draws notes on a staff, or on the two staves of the piano, for the game of the castle.
-import { FONT } from "./scene.js?v=1";
+import { FONT } from "./scene.js?v=2";
 
 const LINES = [0, 1, 2, 3, 4];
 const GAP = 2; // between the two staves, in spaces between lines
@@ -58,6 +58,11 @@ export class Staff {
       c.fill(shape.path);
       c.restore();
     }
+  }
+
+  drawBarLine(c, x) {
+    const top = this.#staves[0].bottom - 4 * this.space;
+    c.fillRect(x - 0.75, top, 1.5, this.#staves.at(-1).bottom - top);
   }
 
   // notes: the ones struck together, [{ hand, line, name, beats }].

@@ -1,15 +1,14 @@
 // The duel: the boss plays a few steps of the song and the player repeats them to hit it.
 import { drawBoss } from "./monsters.js?v=1";
-import { drawBar, drawStar, FONT, mix, Scene } from "./scene.js?v=1";
+import { drawBar, drawStar, FONT, mix, Scene } from "./scene.js?v=2";
 
 const SHOT_S = 0.35;
 const HURT_S = 0.8;
 
 export class BossGame extends Scene {
-  playing = null; // index of the step that the boss plays now
+  turn = "boss"; // or "player"
   #phrases = []; // [{ from, to }], indexes of steps
   #number = 0;
-  #turn = "boss"; // or "player"
   #hit = -Infinity; // time of the last throw at the boss
 
   setLevel(steps, describe, number) {
@@ -27,22 +26,24 @@ export class BossGame extends Scene {
 
   place(index, results) {
     super.place(index, results);
-    this.playing = null;
-    this.#turn = "boss";
+    this.turn = "boss";
     this.#hit = -Infinity;
+  }
+
+  moveTo(index, results) {
+    super.moveTo(index, results);
+    if (this.#phrases.some(({ to }) => to === index)) this.#throwStar();
   }
 
   complete(index, result) {
     super.complete(index, result);
-    if (this.phraseAt(index).to !== this.current) return;
-    this.#hit = performance.now() / 1000;
-    this.#turn = "boss";
-    this.burst(this.#bossX, this.ground - 110, 24, this.#hit + SHOT_S);
+    if (this.phraseAt(index).to === this.current) this.#throwStar();
   }
 
-  set turn(turn) {
-    this.#turn = turn;
-    this.playing = null;
+  #throwStar() {
+    this.#hit = performance.now() / 1000;
+    this.turn = "boss";
+    this.burst(this.#bossX, this.ground - 110, 24, this.#hit + SHOT_S);
   }
 
   win() {
@@ -87,7 +88,7 @@ export class BossGame extends Scene {
   #drawPhrase(c, now) {
     const phrase = this.phraseAt(this.current);
     if (!phrase || !this.active) return;
-    const boss = this.#turn === "boss";
+    const boss = this.turn === "boss";
     const count = phrase.to - phrase.from;
     const x = this.width * 0.48;
     const y = this.ground - Math.min(250, this.height * 0.5);

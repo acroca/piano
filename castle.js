@@ -1,8 +1,8 @@
 // The game of the castle: every monster carries the notes of a step, written on the staff over
 // it. Playing them defeats it. The names aren't shown, so that the player practises reading.
 import { drawMonster } from "./monsters.js?v=1";
-import { drawStar, FONT, mix, Scene } from "./scene.js?v=1";
-import { Staff } from "./staff.js?v=1";
+import { drawStar, FONT, mix, Scene } from "./scene.js?v=2";
+import { Staff } from "./staff.js?v=2";
 
 const WALL_X = 205; // right side of the castle
 const SPACING_PX = 128; // between monsters
@@ -35,6 +35,12 @@ export class CastleGame extends Scene {
     this.#shown = null;
     this.#arrived = false;
     this.#shot = null;
+  }
+
+  moveTo(index, results) {
+    super.moveTo(index, results);
+    this.#distance = START_PX;
+    this.#arrived = false;
   }
 
   complete(index, result) {
@@ -70,16 +76,21 @@ export class CastleGame extends Scene {
     c.beginPath();
     c.rect(12, STAFF_TOP, this.width - 24, this.#staff.height + 12);
     c.clip();
+    c.fillStyle = "#22253a";
+    for (const { from } of this.bars) {
+      if (from > 0 && from >= this.current) this.#staff.drawBarLine(c, this.#xOf(from) - SPACING_PX / 2);
+    }
+    const marked = this.playing ?? this.current;
     for (let i = this.steps.length - 1; i >= this.current; i--) {
       const x = this.#xOf(i);
       if (x > this.width + 80) continue;
-      if (i === this.current) {
+      if (i === marked) {
         c.fillStyle = "rgb(255 214 64 / 0.55)";
         c.beginPath();
         c.roundRect(x - space * 2.2, STAFF_TOP + 4, space * 4.4, this.#staff.height + 4, 12);
         c.fill();
       }
-      this.#staff.drawNotes(c, x, this.#notes[i], i === this.current ? "#c01f3a" : "#22253a");
+      this.#staff.drawNotes(c, x, this.#notes[i], i === marked ? "#c01f3a" : "#22253a");
     }
     c.restore();
 
@@ -106,7 +117,7 @@ export class CastleGame extends Scene {
 
   // The monsters walk only while the game listens.
   #march(elapsed) {
-    if (this.active && this.current < this.steps.length) this.#distance = Math.max(0, this.#distance - SPEED_PX * elapsed);
+    if (this.active && this.playing === null && this.current < this.steps.length) this.#distance = Math.max(0, this.#distance - SPEED_PX * elapsed);
     this.#shown = this.#shown === null || this.still ? this.#distance : mix(this.#shown, this.#distance, Math.min(1, elapsed * 7));
     if (this.#distance > 0 || this.#arrived || this.current >= this.steps.length) return;
     this.#arrived = true;

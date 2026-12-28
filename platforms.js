@@ -1,6 +1,6 @@
 // The platform game: a platform for every step of the song, as high as its notes. The character
 // jumps to the next one when the player strikes it.
-import { drawStar, FONT, HAND_COLORS, mix, Scene } from "./scene.js?v=1";
+import { drawStar, FONT, HAND_COLORS, mix, Scene } from "./scene.js?v=2";
 
 const MIN_STEP_PX = 104; // between platforms
 const MAX_STEP_PX = 210;
@@ -44,6 +44,11 @@ export class PlatformGame extends Scene {
     const now = performance.now() / 1000;
     this.#jump = { ...this.#hero, start: now };
     if (result === "clean") this.burst(this.#platforms[index].x, this.#floor(index) - 40, 10, now + JUMP_S * 0.7);
+  }
+
+  moveTo(index, results) {
+    super.moveTo(index, results);
+    this.#jump = { ...this.#hero, start: performance.now() / 1000 };
   }
 
   win() {
@@ -111,7 +116,9 @@ export class PlatformGame extends Scene {
     const top = this.#floor(index);
     const left = x - PLATFORM_PX / 2;
     const blockHeight = labels.length * LABEL_PX + 22;
-    if (index === this.current) {
+    const bar = this.bars.find(({ from }) => from === index);
+    if (bar) this.#drawBarSign(c, bar.number, left - 11);
+    if (index === (this.playing ?? this.current)) {
       const glow = this.still ? 0.8 : 0.65 + 0.35 * Math.sin(now * 5);
       c.strokeStyle = `rgb(255 225 70 / ${glow})`;
       c.lineWidth = 7;
@@ -143,6 +150,21 @@ export class PlatformGame extends Scene {
       const bob = this.still ? 0 : Math.sin(now * 3 + index) * 3;
       drawStar(c, x, top - 26 + bob, 12, "#ffd23f", "#c98a00");
     }
+  }
+
+  // A post before the first platform of a bar.
+  #drawBarSign(c, number, x) {
+    c.fillStyle = "rgb(20 24 50 / 0.35)";
+    c.fillRect(x - 1.5, 70, 3, this.height);
+    c.fillStyle = "#1d2050";
+    c.beginPath();
+    c.roundRect(x - 17, 66, 34, 26, 8);
+    c.fill();
+    c.fillStyle = "#ffd23f";
+    c.font = `800 16px ${FONT}`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(number, x, 80);
   }
 
   #drawGoal(c, now) {

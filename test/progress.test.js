@@ -1,6 +1,6 @@
 // Run with: node test/progress.test.js
 import assert from "node:assert/strict";
-import { barStarts, splitLevels, splitPhrases, starsFor, startOfBar, Stars } from "../progress.js";
+import { barStarts, splitBars, splitLevels, splitPhrases, starsFor, Stars } from "../progress.js";
 
 const measures = (count) => Array.from({ length: count }, (_, i) => i * 4); // the starts of the bars
 const song = (count, midi) => Array.from({ length: count * 4 }, (_, i) => ({ start: i, midis: [midi(i)] }));
@@ -30,8 +30,7 @@ assert.deepEqual(bars(0, 4, 8, 10, 14, 18), [0, 4, 8, 10, 14, 18], "a shorter ba
 const steps = (...starts) => starts.map((start) => ({ start, midis: [60] }));
 const phrases = splitPhrases(steps(0, 1, 2, 3, 3.5, 4, 5, 8, 9, 10, 11, 12), [0, 4, 8, 12]);
 assert.deepEqual(ranges(phrases), [[0, 5], [5, 12]], "whole bars");
-assert.equal(startOfBar(steps(0, 1, 5, 6, 7), [0, 4], 3), 2, "the first step of its bar");
-assert.equal(startOfBar(steps(0, 1, 5, 6, 7), [0, 4], 1), 0);
+assert.deepEqual(ranges(splitBars(steps(0, 1, 5, 6, 7), [0, 4, 8])), [[0, 2], [2, 5]]);
 
 const results = (clean, corrected, skipped = 0) => [
   ...Array(clean).fill("clean"),

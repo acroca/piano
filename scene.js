@@ -6,6 +6,8 @@ export const HAND_COLORS = { left: "#7a2fb8", right: "#0057b8" };
 export const FONT = "-apple-system, system-ui, sans-serif";
 export const FALL_S = 0.6; // the stumble after a wrong note
 const STREAK = 5; // steps without a mistake that light up the character
+const BUTTONS_PX = 380;
+const STREAK_PX = 190;
 const SPARK_S = 1.1;
 
 const THEMES = [
@@ -29,6 +31,8 @@ export class Scene {
   current = 0; // index of the step to play now
   fell = -Infinity; // time of the last mistake
   won = false;
+  playing = null; // index of the step that the game plays as an example, or null
+  bars = []; // [{ number, from, to }], where from and to are indexes of steps
   #sparks = []; // { x, y, vx, vy, color, start }
   #frame = null;
   #last = 0;
@@ -53,6 +57,13 @@ export class Scene {
     this.fell = -Infinity;
     this.won = false;
     this.#sparks = [];
+  }
+
+  // The player goes on from another step. results: of the steps before it.
+  moveTo(index, results) {
+    this.results = [...results];
+    this.current = index;
+    this.fell = -Infinity;
   }
 
   // The player has completed or skipped a step.
@@ -225,8 +236,9 @@ export class Scene {
 
   // How much of the level is done, and the streak.
   #drawProgress(c) {
-    const barWidth = Math.min(360, this.width * 0.36);
-    const x = (this.width - barWidth) / 2;
+    // Between the buttons and the streak.
+    const barWidth = Math.min(360, this.width - BUTTONS_PX - STREAK_PX);
+    const x = Math.max(BUTTONS_PX, (this.width - barWidth) / 2);
     drawBar(c, x, 24, barWidth, this.current / this.steps.length, "#ffd23f");
     if (this.streak < STREAK) return;
     c.font = `900 26px ${FONT}`;

@@ -94,6 +94,7 @@ export class Score {
     const cursor = this.#osmd.cursor;
     const notes = [];
     this.measures = []; // [{ start, number }]
+    this.extras = []; // rests, and notes held from others: like notes, but not struck
     let measure = null;
     cursor.reset();
     for (let position = 0; !cursor.Iterator.EndReached; position++, cursor.next()) {
@@ -103,21 +104,32 @@ export class Score {
         this.measures.push({ start, number: measure.MeasureNumberXML });
       }
       for (const source of cursor.NotesUnderCursor()) {
+        const staff = source.ParentStaff.idInMusicSheet;
+        const written = source.Length.RealValue * 4;
+        if (source.isRest() && source.PrintObject !== false) this.extras.push({ start, staff, written });
         if (source.isRest() || source.IsGraceNote || !source.Pitch) continue;
-        if (source.NoteTie && source.NoteTie.StartNote !== source) continue; // not struck again
         const [drawn, head] = this.#osmd.EngravingRules.GNote(source)?.vfnote ?? [];
         const { FundamentalNote, AccidentalHalfTones, Octave } = source.Pitch;
-        notes.push({
-          source,
-          position,
+        const note = {
           start,
-          beats: (source.NoteTie?.Duration ?? source.Length).RealValue * 4,
-          midi: source.halfTone + 12,
+          staff,
+          written, // its own length, without the notes tied to it
           name: NAMES[FundamentalNote] + (ACCIDENTALS[AccidentalHalfTones] ?? "") + (Octave + 3),
-          staff: source.ParentStaff.idInMusicSheet,
-          measure: source.SourceMeasure.MeasureNumberXML,
           clef: drawn?.clef, // "treble", "bass"...
           line: drawn?.getKeyProps()[head].line - 1, // where it is on the staff: 0 is the lowest line
+        };
+        if (source.NoteTie && source.NoteTie.StartNote !== source) {
+          const before = source.NoteTie.Notes[source.NoteTie.Notes.indexOf(source) - 1];
+          this.extras.push({ ...note, tiedTo: start - (before?.Length.RealValue ?? 0) * 4 });
+          continue;
+        }
+        notes.push({
+          ...note,
+          source,
+          position,
+          beats: (source.NoteTie?.Duration ?? source.Length).RealValue * 4,
+          midi: source.halfTone + 12,
+          measure: source.SourceMeasure.MeasureNumberXML,
         });
       }
     }

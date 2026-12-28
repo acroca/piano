@@ -1,14 +1,15 @@
 import { ChordListener, HISTORY_SIZE } from "./listener.js?v=3";
 import { Follower, TOGETHER_S } from "./follower.js?v=6";
 import { FallingNotes } from "./falling.js?v=1";
-import { BossGame } from "./boss.js?v=3";
-import { CastleGame } from "./castle.js?v=2";
-import { PlatformGame } from "./platforms.js?v=2";
+import { BossGame } from "./boss.js?v=4";
+import { CastleGame } from "./castle.js?v=3";
+import { JumpGame } from "./jumps.js?v=1";
 import { showCard, showMap, unlocked } from "./map.js?v=1";
 import { barStarts, splitBars, splitLevels, splitPhrases, Stars, starsFor } from "./progress.js?v=3";
 import { Keyboard } from "./keyboard.js?v=2";
 import { MidiInput, midiSupported } from "./midi.js?v=1";
-import { Score, midiName } from "./score.js?v=3";
+import { Score, midiName } from "./score.js?v=4";
+import { Sheet } from "./sheet.js?v=1";
 import { Synth } from "./synth.js?v=1";
 import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=3";
 
@@ -28,10 +29,10 @@ const $ = (id) => document.getElementById(id);
 const score = new Score($("score"));
 const keyboard = new Keyboard($("keyboard"));
 const falling = new FallingNotes($("falling"), keyboard, (index) => goTo(index));
-const games = { platforms: new PlatformGame($("level")), castle: new CastleGame($("level")), boss: new BossGame($("level")) };
+const games = { platforms: new JumpGame($("level")), castle: new CastleGame($("level")), boss: new BossGame($("level")) };
 const GAME_HELP = {
-  platforms: "Toca la nota de cada plataforma para saltar hasta la meta.",
-  castle: "Lee la nota de cada monstruo y tócala antes de que llegue.",
+  platforms: "Toca la nota que brilla para saltar hasta la meta.",
+  castle: "Lee la nota que brilla y tócala antes de que llegue el monstruo.",
   boss: "Escucha lo que toca el jefe y repítelo para vencerlo.",
 };
 const synth = new Synth();
@@ -310,7 +311,7 @@ function advance() {
 function showPosition() {
   $("skip").disabled = !listening || follower.finished;
   hinted = false;
-  // Only the platforms show the keys from the beginning.
+  // Only the jumps show the keys from the beginning.
   markKeys(level && gameName !== "platforms" ? null : steps[follower.index]);
   if (follower.index < guidedUntil) showHint();
   falling.show(follower.index);
@@ -337,9 +338,11 @@ function prepareGame() {
   levels = splitLevels(steps, bars);
   steps = level ? steps.slice(level.from, level.to) : [];
   game = games[gameName];
-  if (level) game.setLevel(steps, describeKey, levels.findIndex(({ id }) => id === level.id));
-  if (level) games.boss.phrases = splitPhrases(steps, bars);
-  if (level) game.bars = splitBars(steps, bars).map(({ start, from, to }) => ({ from, to, number: numberOfBar(start) }));
+  if (level) {
+    game.setLevel(steps, sheetOfLevel(), levels.findIndex(({ id }) => id === level.id));
+    game.bars = splitBars(steps, bars);
+    games.boss.phrases = splitPhrases(steps, bars);
+  }
   game.character = chosenCharacter();
   for (const each of Object.values(games)) each.running = Boolean(level) && each === game;
   $("map").hidden = Boolean(level);
@@ -347,10 +350,18 @@ function prepareGame() {
   if (!level) drawMap();
 }
 
-// The number printed in the score. The notes before the first bar share its number.
-function numberOfBar(start) {
-  const next = bars[bars.indexOf(start) + 1] ?? Infinity;
-  return score.measures.find((measure) => measure.start >= start && measure.start < next && measure.number > 0)?.number ?? 1;
+// The score of the level: whole bars, with their rests and tied notes.
+function sheetOfLevel() {
+  const first = bars.findLastIndex((start) => start <= steps[0].start);
+  const last = bars.findLastIndex((start) => start <= steps.at(-1).start);
+  const end = bars[last + 1] ?? Infinity;
+  const staff = staffOf[hand]();
+  const extras = score.extras.filter((extra) => extra.start >= bars[first] && extra.start < end && (staff === null || extra.staff === staff));
+  const withHand = (note) => ({ ...note, hand: isRightHand(note) ? "right" : "left" });
+  const sheetBars = bars.slice(first, last + 1).map((start, i) => ({
+    measures: score.measures.filter((measure) => measure.start >= start && measure.start < (bars[first + i + 1] ?? Infinity)),
+  }));
+  return new Sheet(steps.map((step) => ({ ...step, notes: step.notes.map(withHand) })), extras.map(withHand), sheetBars, end);
 }
 
 function chosenCharacter() {
@@ -510,7 +521,7 @@ function hearPlayer() {
 
 function startPlayerTurn() {
   hearPlayer();
-  // The platforms always show the keys.
+  // The jumps always show the keys.
   if (hinted || gameName === "platforms") markKeys(steps[follower.index]);
   setStatus("¡Te toca! Repítelo.");
 }

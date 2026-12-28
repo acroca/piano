@@ -1,22 +1,15 @@
-// What the games have in common: a canvas that is redrawn all the time, scenery, sparks, the
-// progress bar and the character. Each game extends Scene and draws the rest.
+// What the games have in common: a canvas that is redrawn all the time, the notebook with the
+// score, sparks, the progress bar and the character. Each game extends Scene and draws the rest.
 import { drawCharacter } from "./characters.js?v=1";
 
-export const HAND_COLORS = { left: "#7a2fb8", right: "#0057b8" };
 export const FONT = "-apple-system, system-ui, sans-serif";
 export const FALL_S = 0.6; // the stumble after a wrong note
 const STREAK = 5; // steps without a mistake that light up the character
 const BUTTONS_PX = 380;
 const STREAK_PX = 190;
+const SQUARE_PX = 24;
+export const SHEET_TOP = 60; // under the buttons
 const SPARK_S = 1.1;
-
-const THEMES = [
-  { sky: ["#6ec6ff", "#d9f3ff"], sun: "#ffe066", far: "#9bd8a5", near: "#63bd72", top: "#4fb84f", block: "#a8693c" },
-  { sky: ["#ffb469", "#ffecc4"], sun: "#fff3b0", far: "#efb980", near: "#de9450", top: "#f2c14e", block: "#bb6a3a" },
-  { sky: ["#7fa8e8", "#eaf3ff"], sun: "#ffffff", far: "#c3d6f2", near: "#e8f1fc", top: "#ffffff", block: "#6d8fc0" },
-  { sky: ["#1b1450", "#6b3fa0"], sun: "#f5f0ff", far: "#3a2a7a", near: "#2a1d5e", top: "#b06bff", block: "#4a3a8c", stars: true },
-  { sky: ["#3d1230", "#e2583e"], sun: "#ffd23f", far: "#6e2340", near: "#4c1733", top: "#ff8f3f", block: "#5e3044" },
-];
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 export const mix = (a, b, part) => a + (b - a) * part;
@@ -25,14 +18,14 @@ export class Scene {
   character;
   active = false; // whether the game is listening to the player
   canvas;
-  theme = THEMES[0];
+  sheet = null; // the Sheet with the steps
   steps = [];
   results = [];
   current = 0; // index of the step to play now
   fell = -Infinity; // time of the last mistake
   won = false;
   playing = null; // index of the step that the game plays as an example, or null
-  bars = []; // [{ number, from, to }], where from and to are indexes of steps
+  bars = []; // [{ from, to }], where from and to are indexes of steps
   #sparks = []; // { x, y, vx, vy, color, start }
   #frame = null;
   #last = 0;
@@ -43,10 +36,11 @@ export class Scene {
 
   // --- What happens in the game ---
 
-  // describe(note) returns { hand: "left" or "right", label }. number: which level it is.
-  setLevel(steps, describe, number) {
-    this.theme = THEMES[number % THEMES.length];
+  // sheet: a Sheet with those steps. number: which level it is.
+  setLevel(steps, sheet, number) {
     this.steps = steps;
+    this.sheet = sheet;
+    this.number = number;
     this.#sparks = [];
   }
 
@@ -112,7 +106,7 @@ export class Scene {
   }
 
   get ground() {
-    return this.height - 34;
+    return this.height - 26;
   }
 
   // The streak of steps played right the first time, up to now.
@@ -122,7 +116,7 @@ export class Scene {
 
   // --- Drawing ---
 
-  // draw(c, now, elapsed) is what each game adds between the scenery and the progress bar.
+  // draw(c, now, elapsed) is what each game adds under the progress bar.
   #draw(now, elapsed) {
     const { width, height } = this;
     if (!width || !height) return;
@@ -137,54 +131,36 @@ export class Scene {
     this.#drawProgress(c);
   }
 
-  // camera: how far the view has moved to the right.
-  drawScenery(c, now, camera) {
-    const { width, height } = this;
-    const { sky, sun, far, near, stars } = this.theme;
-    const gradient = c.createLinearGradient(0, 0, 0, height);
-    gradient.addColorStop(0, sky[0]);
-    gradient.addColorStop(1, sky[1]);
-    c.fillStyle = gradient;
-    c.fillRect(0, 0, width, height);
-    const circle = (x, y, radius) => {
-      c.beginPath();
-      c.arc(x, y, radius, 0, 2 * Math.PI);
-      c.fill();
-    };
-    if (stars) {
-      c.fillStyle = "#fff";
-      for (let i = 0; i < 50; i++) circle((i * 197) % width, (i * 83) % (height * 0.7), i % 7 ? 1.2 : 2.2);
-    }
-    c.fillStyle = sun;
-    circle(width * 0.82, height * 0.24, 34);
-    if (!stars) {
-      c.fillStyle = "rgb(255 255 255 / 0.75)";
-      for (let i = 0; i < 5; i++) {
-        const span = width + 240;
-        const drift = this.still ? 0 : now * 6;
-        const x = ((((i * span) / 5 - camera * 0.08 - drift) % span) + span) % span - 120;
-        const y = height * (0.12 + ((i * 7) % 5) * 0.06);
-        for (const [dx, radius] of [[-26, 15], [0, 23], [27, 16]]) circle(x + dx, y - radius / 3, radius);
-      }
-    }
-    for (const [color, speed, base, size] of [[far, 0.18, 0.62, 46], [near, 0.36, 0.76, 34]]) {
-      c.fillStyle = color;
-      c.beginPath();
-      c.moveTo(0, height);
-      for (let x = 0; x <= width + 16; x += 16) {
-        const at = (x + camera * speed) / 130;
-        c.lineTo(x, height * base + Math.sin(at) * size + Math.sin(at * 2.3 + 1) * size * 0.35);
-      }
-      c.lineTo(width + 16, height);
-      c.fill();
-    }
+  // Squared paper.
+  drawPaper(c) {
+    c.fillStyle = "#fffaf0";
+    c.fillRect(0, 0, this.width, this.height);
+    c.fillStyle = "#dcebf7";
+    for (let y = SQUARE_PX; y < this.height; y += SQUARE_PX) c.fillRect(0, y, this.width, 1);
+    for (let x = SQUARE_PX; x < this.width; x += SQUARE_PX) c.fillRect(x, 0, 1, this.height);
   }
 
-  drawGround(c, from, to) {
-    c.fillStyle = this.theme.block;
-    c.fillRect(from, this.ground, to - from, this.height - this.ground);
-    c.fillStyle = this.theme.top;
-    c.fillRect(from, this.ground, to - from, 11);
+  // A floor drawn with a pencil.
+  drawGround(c) {
+    c.fillStyle = "#e3f3cf";
+    c.fillRect(0, this.ground, this.width, this.height - this.ground);
+    c.strokeStyle = "#5c8f3a";
+    c.lineWidth = 3;
+    c.lineCap = "round";
+    c.beginPath();
+    for (let x = 0; x <= this.width + 10; x += 10) c.lineTo(x, this.ground + Math.sin(x * 0.07) * 1.2);
+    for (let x = 14; x < this.width; x += 46) {
+      c.moveTo(x, this.ground + 15);
+      c.lineTo(x + 6, this.ground + 7);
+      c.lineTo(x + 11, this.ground + 15);
+    }
+    c.stroke();
+  }
+
+  // until: the steps from this one on are not shown yet.
+  drawSheet(c, now, until) {
+    const { results, still } = this;
+    this.sheet.draw(c, now, { current: this.playing ?? this.current, results, until, still });
   }
 
   // The character with its feet at a point. During a stumble it hops towards "forward" pixels.

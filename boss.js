@@ -1,20 +1,18 @@
-// The duel: the boss plays a few steps of the song and the player repeats them to hit it.
+// The duel: the boss plays a few steps of the song, which appear on the score, and the player
+// repeats them to hit it.
 import { drawBoss } from "./monsters.js?v=1";
-import { drawBar, drawStar, FONT, mix, Scene } from "./scene.js?v=2";
+import { drawBar, drawStar, FONT, mix, Scene, SHEET_TOP } from "./scene.js?v=3";
 
 const SHOT_S = 0.35;
 const HURT_S = 0.8;
+const MAX_SPACE_PX = 24; // between the lines of the staff
+const BOSS_PX = 118; // height of the boss at its normal size
 
 export class BossGame extends Scene {
   turn = "boss"; // or "player"
   #phrases = []; // [{ from, to }], indexes of steps
-  #number = 0;
+  #until = 0; // the steps from this one on have not been played by the boss yet
   #hit = -Infinity; // time of the last throw at the boss
-
-  setLevel(steps, describe, number) {
-    super.setLevel(steps, describe, number);
-    this.#number = number;
-  }
 
   set phrases(phrases) {
     this.#phrases = phrases;
@@ -26,12 +24,14 @@ export class BossGame extends Scene {
 
   place(index, results) {
     super.place(index, results);
+    this.#until = index;
     this.turn = "boss";
     this.#hit = -Infinity;
   }
 
   moveTo(index, results) {
     super.moveTo(index, results);
+    this.#until = Math.max(index, this.#until);
     if (this.#phrases.some(({ to }) => to === index)) this.#throwStar();
   }
 
@@ -43,7 +43,7 @@ export class BossGame extends Scene {
   #throwStar() {
     this.#hit = performance.now() / 1000;
     this.turn = "boss";
-    this.burst(this.#bossX, this.ground - 110, 24, this.#hit + SHOT_S);
+    this.burst(this.#bossX, this.ground - 70, 24, this.#hit + SHOT_S);
   }
 
   win() {
@@ -60,68 +60,58 @@ export class BossGame extends Scene {
   }
 
   draw(c, now) {
-    this.drawScenery(c, now, 0);
-    this.drawGround(c, 0, this.width);
-    const size = Math.min(1.9, (this.ground - 130) / 125);
+    const size = Math.min(1.7, Math.max(0.9, this.ground / 520));
+    this.sheet.place(SHEET_TOP, this.ground - BOSS_PX * size - 6 - SHEET_TOP, this.width, MAX_SPACE_PX);
+    if (this.playing !== null) this.#until = Math.max(this.playing + 1, this.#until);
+    else if (this.turn === "player") this.#until = Math.max(this.phraseAt(this.current)?.to ?? 0, this.#until);
+    this.drawPaper(c);
+    this.drawGround(c);
+    this.drawSheet(c, now, this.#until);
     const sinceHit = now - this.#hit - SHOT_S;
     const hurt = sinceHit > 0 && sinceHit < HURT_S;
     c.save();
     c.translate(this.#bossX + (hurt && !this.still ? Math.sin(sinceHit * 45) * 9 * (1 - sinceHit / HURT_S) : 0), this.ground);
     c.scale(size, size * (this.won ? 0.75 : 1));
-    drawBoss(c, this.#number, this.still ? 0 : now, { singing: this.playing !== null, hurt, beaten: this.won });
+    drawBoss(c, this.number, this.still ? 0 : now, { singing: this.playing !== null, hurt, beaten: this.won });
     c.restore();
     const left = this.#phrases.filter(({ to }) => to > this.current).length / this.#phrases.length;
-    drawBar(c, this.#bossX - 90, 72, 180, left, "#ff4d6d");
-    this.drawHero(c, now, this.#heroX, this.ground, { scale: size * 0.75 });
-    if (!this.won) this.#drawPhrase(c, now);
+    drawBar(c, this.#bossX - 60, this.ground + 5, 120, left, "#ff4d6d");
+    this.drawHero(c, now, this.#heroX, this.ground, { scale: size * 0.8 });
+    if (!this.won) this.#drawBubble(c, size);
 
     const flight = (now - this.#hit) / SHOT_S;
     if (flight < 1 && !this.still) {
-      const y = this.ground - 80 - Math.sin(flight * Math.PI) * 70;
+      const y = this.ground - 50 - Math.sin(flight * Math.PI) * 40;
       drawStar(c, mix(this.#heroX + 40, this.#bossX, flight), y, 26, "#ffd23f", "#c98a00", flight * 9);
     }
     this.drawSparks(c, now);
   }
 
-  // One ball for each step of the phrase: they light up when the boss plays them and turn into
-  // stars when the player does.
-  #drawPhrase(c, now) {
-    const phrase = this.phraseAt(this.current);
-    if (!phrase || !this.active) return;
+  // Says whose turn it is.
+  #drawBubble(c, size) {
+    if (!this.active) return;
     const boss = this.turn === "boss";
-    const count = phrase.to - phrase.from;
     const x = this.width * 0.48;
-    const y = this.ground - Math.min(250, this.height * 0.5);
-    const gap = Math.min(46, (this.width * 0.42) / count); // between balls
-    const size = gap / 46;
-    const width = Math.max(210, count * gap + 36);
-    c.fillStyle = "rgb(255 253 244 / 0.95)";
+    const y = this.ground - 82 * size;
+    const side = boss ? 1 : -1; // the tail points at who plays
+    c.fillStyle = "#fff";
+    c.strokeStyle = "#3b3f58";
+    c.lineWidth = 3;
+    c.lineJoin = "round";
     c.beginPath();
-    c.roundRect(x - width / 2, y - 34, width, 100, 24);
+    c.roundRect(x - 80, y - 26, 160, 52, 22);
+    c.stroke();
     c.fill();
-    // The tail of the bubble points at who plays.
-    const side = boss ? 1 : -1;
     c.beginPath();
-    c.moveTo(x + side * (width / 2 - 50), y + 60);
-    c.lineTo(x + side * (width / 2 + 6), y + 96);
-    c.lineTo(x + side * (width / 2 - 20), y + 56);
+    c.moveTo(x + side * 72, y - 8);
+    c.lineTo(x + side * 100, y + 14);
+    c.lineTo(x + side * 72, y + 12);
+    c.stroke();
     c.fill();
     c.fillStyle = boss ? "#c01f3a" : "#13692f";
     c.font = `800 24px ${FONT}`;
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.fillText(boss ? "Escucha…" : "¡Te toca!", x, y - 8);
-    for (let i = phrase.from; i < phrase.to; i++) {
-      const ballX = x + (i - phrase.from - (count - 1) / 2) * gap;
-      if (i < this.current) {
-        drawStar(c, ballX, y + 36, 17 * size, "#ffd23f", "#c98a00");
-        continue;
-      }
-      const lit = boss ? i === this.playing : i === this.current;
-      c.fillStyle = lit ? (boss ? "#ff4d6d" : "#37b56c") : "#c9cbdc";
-      c.beginPath();
-      c.arc(ballX, y + 36, size * (lit ? 16 + (this.still ? 0 : Math.sin(now * 8) * 1.5) : 12), 0, 2 * Math.PI);
-      c.fill();
-    }
+    c.fillText(boss ? "Escucha…" : "¡Te toca!", x, y + 1);
   }
 }

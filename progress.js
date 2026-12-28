@@ -1,19 +1,65 @@
 // The levels of a song in the game, the stars they earn and where they are kept. Free of UI code.
 const KEY = "stars";
-const LEVEL_MEASURES = 4;
+const LEVEL_BARS = 4;
+const PHRASE_STEPS = 3; // the boss plays whole bars until there are at least these steps
 const MIN_STEPS = 4; // shorter pieces join the level before them
 const GOOD = 0.7; // part of the steps played right the first time that earns two stars...
 const GREAT = 0.9; // ...and three
 const ENOUGH = 0.5; // part of the steps that has to be played, not skipped, to earn any star
 
-// Cuts the steps into levels of a few measures, plus one with the whole song. A repeated passage
-// makes only one level. measures: [{ start, number }], in playing order.
+// Where the bars start, in beats. measures: [{ start, number }], in playing order. The score also
+// counts as measures the notes before the first bar, which are joined to it here, and the two
+// parts of a bar divided by a repeat sign.
+export function barStarts(measures) {
+  const lengths = measures.map(({ start }, i) => (measures[i + 1]?.start ?? Infinity) - start);
+  const count = (length) => lengths.filter((l) => l === length).length;
+  const usual = lengths.reduce((best, length) => (length < Infinity && count(length) > count(best) ? length : best), lengths[0]);
+  const starts = [];
+  let joined = false; // whether this measure continues the one before
+  measures.forEach(({ start }, i) => {
+    if (!joined) starts.push(start);
+    joined = !joined && lengths[i] < usual && (i === 0 || lengths[i] + lengths[i + 1] <= usual);
+  });
+  return starts;
+}
+
+// Groups the steps by bar: [{ start, from, to }], where from and to are indexes of steps. Bars
+// where no step starts are left out.
+function splitBars(steps, bars) {
+  return bars
+    .map((start, i) => {
+      const end = bars[i + 1] ?? Infinity;
+      const from = steps.findIndex((step) => step.start >= start && step.start < end);
+      return { start, from, to: steps.findLastIndex((step) => step.start < end) + 1 };
+    })
+    .filter(({ from }) => from >= 0);
+}
+
+// The first step of the bar where a step is.
+export function startOfBar(steps, bars, index) {
+  return splitBars(steps, bars).find(({ from, to }) => index >= from && index < to)?.from ?? index;
+}
+
+// Cuts the steps of a level into short phrases of whole bars: [{ from, to }].
+export function splitPhrases(steps, bars) {
+  const phrases = [];
+  const isShort = (phrase) => phrase && phrase.to - phrase.from < PHRASE_STEPS;
+  for (const { from, to } of splitBars(steps, bars)) {
+    if (isShort(phrases.at(-1))) phrases.at(-1).to = to;
+    else phrases.push({ from, to });
+  }
+  if (phrases.length > 1 && isShort(phrases.at(-1))) phrases.at(-2).to = phrases.pop().to;
+  return phrases;
+}
+
+// Cuts the steps into levels of a few bars, plus one with the whole song. A repeated passage
+// makes only one level. bars: what barStarts returns.
 // Returns [{ id, name, from, to, whole }], where from and to are indexes of steps.
-export function splitLevels(steps, measures) {
+export function splitLevels(steps, bars) {
   const pieces = [];
-  for (let m = 0; m < measures.length; m += LEVEL_MEASURES) {
-    const start = measures[m].start;
-    const end = measures[m + LEVEL_MEASURES]?.start ?? Infinity;
+  for (let i = 0; i < bars.length; i += LEVEL_BARS) {
+    const start = bars[i];
+    const end = bars[i + LEVEL_BARS] ?? Infinity;
     const inside = steps.map((step, i) => ({ step, i })).filter(({ step }) => step.start >= start && step.start < end);
     if (!inside.length) continue;
     const piece = { id: String(start), from: inside[0].i, to: inside.at(-1).i + 1 };

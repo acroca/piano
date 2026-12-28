@@ -105,6 +105,7 @@ export class Score {
       for (const source of cursor.NotesUnderCursor()) {
         if (source.isRest() || source.IsGraceNote || !source.Pitch) continue;
         if (source.NoteTie && source.NoteTie.StartNote !== source) continue; // not struck again
+        const [drawn, head] = this.#osmd.EngravingRules.GNote(source)?.vfnote ?? [];
         const { FundamentalNote, AccidentalHalfTones, Octave } = source.Pitch;
         notes.push({
           source,
@@ -115,6 +116,8 @@ export class Score {
           name: NAMES[FundamentalNote] + (ACCIDENTALS[AccidentalHalfTones] ?? "") + (Octave + 3),
           staff: source.ParentStaff.idInMusicSheet,
           measure: source.SourceMeasure.MeasureNumberXML,
+          clef: drawn?.clef, // "treble", "bass"...
+          line: drawn?.getKeyProps()[head].line - 1, // where it is on the staff: 0 is the lowest line
         });
       }
     }

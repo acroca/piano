@@ -1,11 +1,11 @@
 import { ChordListener, HISTORY_SIZE } from "./listener.js?v=3";
 import { Follower, TOGETHER_S } from "./follower.js?v=5";
 import { FallingNotes } from "./falling.js?v=1";
-import { BossGame } from "./boss.js?v=1";
+import { BossGame } from "./boss.js?v=2";
 import { CastleGame } from "./castle.js?v=1";
 import { PlatformGame } from "./platforms.js?v=1";
 import { showCard, showMap, unlocked } from "./map.js?v=1";
-import { splitLevels, Stars, starsFor } from "./progress.js?v=1";
+import { barStarts, splitLevels, splitPhrases, Stars, starsFor, startOfBar } from "./progress.js?v=2";
 import { Keyboard } from "./keyboard.js?v=2";
 import { MidiInput, midiSupported } from "./midi.js?v=1";
 import { Score, midiName } from "./score.js?v=3";
@@ -41,6 +41,7 @@ let game = games[gameName];
 let hinted = false; // whether the keys of the current step are shown in the castle and the duel
 let bossTurn = false; // while the boss plays, the player is not heard
 let bossTimer;
+let bars = []; // where the bars of the song start, in beats
 let levels = []; // of the game, for this song and hand
 let level = null; // the one being played, or null on the map
 let cardTimer; // shows the card at the end of a level
@@ -310,10 +311,12 @@ function setStatus(text, className = "") {
 
 // Keeps only the steps of the level, or none on the map.
 function prepareGame() {
-  levels = splitLevels(steps, score.measures);
+  bars = barStarts(score.measures);
+  levels = splitLevels(steps, bars);
   steps = level ? steps.slice(level.from, level.to) : [];
   game = games[gameName];
   if (level) game.setLevel(steps, describeKey, levels.findIndex(({ id }) => id === level.id));
+  if (level) games.boss.phrases = splitPhrases(steps, bars);
   game.character = chosenCharacter();
   for (const each of Object.values(games)) each.running = Boolean(level) && each === game;
   $("map").hidden = Boolean(level);
@@ -365,6 +368,13 @@ function finishLevel() {
   }, 450);
 }
 
+// The games never start in the middle of a bar, nor the boss in the middle of its phrase.
+function resumePoint() {
+  if (follower.finished) return follower.index;
+  if (gameName === "boss") return game.phraseAt(follower.index).from;
+  return startOfBar(steps, bars, follower.index);
+}
+
 // Shows the keys of the current step. It no longer counts as played right the first time.
 function showHint() {
   if (gameName === "platforms" || hinted || follower.finished) return;
@@ -388,7 +398,7 @@ function continueDuel() {
   }
 }
 
-// The boss plays from the current step to the end of its phrase, on the drawn piano too.
+// The boss plays the phrase that starts at the current step, on the drawn piano too.
 function playPhrase() {
   silenceBoss();
   bossTurn = true;
@@ -436,7 +446,7 @@ function silenceBoss() {
 
 $("listen-again").addEventListener("click", () => {
   synth.unlock();
-  playPhrase();
+  goTo(resumePoint()); // the boss plays the phrase, and the player repeats all of it
 });
 
 for (const button of document.querySelectorAll("[data-game]")) {
@@ -518,7 +528,7 @@ function begin(source) {
   $("start").textContent = "Parar";
   $("start").disabled = false;
   if (steps.length && follower.finished) restart();
-  else goTo(follower.index);
+  else goTo(level ? resumePoint() : follower.index);
 }
 
 function setListening(source) {

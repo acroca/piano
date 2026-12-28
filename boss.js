@@ -2,34 +2,23 @@
 import { drawBoss } from "./monsters.js?v=1";
 import { drawBar, drawStar, FONT, mix, Scene } from "./scene.js?v=1";
 
-const PHRASE_STEPS = 4;
-const MIN_PHRASE_STEPS = 2;
 const SHOT_S = 0.35;
 const HURT_S = 0.8;
 
-// Cuts the steps into short phrases to remember: [{ from, to }].
-export function splitPhrases(count) {
-  const phrases = [];
-  for (let from = 0; from < count; from += PHRASE_STEPS) phrases.push({ from, to: Math.min(count, from + PHRASE_STEPS) });
-  const last = phrases.at(-1);
-  if (phrases.length > 1 && last.to - last.from < MIN_PHRASE_STEPS) {
-    phrases.pop();
-    phrases.at(-1).to = count;
-  }
-  return phrases;
-}
-
 export class BossGame extends Scene {
   playing = null; // index of the step that the boss plays now
-  #phrases = [];
+  #phrases = []; // [{ from, to }], indexes of steps
   #number = 0;
   #turn = "boss"; // or "player"
   #hit = -Infinity; // time of the last throw at the boss
 
   setLevel(steps, describe, number) {
     super.setLevel(steps, describe, number);
-    this.#phrases = splitPhrases(steps.length);
     this.#number = number;
+  }
+
+  set phrases(phrases) {
+    this.#phrases = phrases;
   }
 
   phraseAt(index) {
@@ -102,7 +91,9 @@ export class BossGame extends Scene {
     const count = phrase.to - phrase.from;
     const x = this.width * 0.48;
     const y = this.ground - Math.min(250, this.height * 0.5);
-    const width = Math.max(210, count * 46 + 36);
+    const gap = Math.min(46, (this.width * 0.42) / count); // between balls
+    const size = gap / 46;
+    const width = Math.max(210, count * gap + 36);
     c.fillStyle = "rgb(255 253 244 / 0.95)";
     c.beginPath();
     c.roundRect(x - width / 2, y - 34, width, 100, 24);
@@ -120,15 +111,15 @@ export class BossGame extends Scene {
     c.textBaseline = "middle";
     c.fillText(boss ? "Escucha…" : "¡Te toca!", x, y - 8);
     for (let i = phrase.from; i < phrase.to; i++) {
-      const ballX = x + (i - phrase.from - (count - 1) / 2) * 46;
+      const ballX = x + (i - phrase.from - (count - 1) / 2) * gap;
       if (i < this.current) {
-        drawStar(c, ballX, y + 36, 17, "#ffd23f", "#c98a00");
+        drawStar(c, ballX, y + 36, 17 * size, "#ffd23f", "#c98a00");
         continue;
       }
       const lit = boss ? i === this.playing : i === this.current;
       c.fillStyle = lit ? (boss ? "#ff4d6d" : "#37b56c") : "#c9cbdc";
       c.beginPath();
-      c.arc(ballX, y + 36, lit ? 16 + (this.still ? 0 : Math.sin(now * 8) * 1.5) : 12, 0, 2 * Math.PI);
+      c.arc(ballX, y + 36, size * (lit ? 16 + (this.still ? 0 : Math.sin(now * 8) * 1.5) : 12), 0, 2 * Math.PI);
       c.fill();
     }
   }

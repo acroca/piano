@@ -10,13 +10,14 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="practice.css?v=7">
+  <link rel="stylesheet" href="practice.css?v=8">
 </head>
 <body>
   <header>
     <select id="songs" aria-label="Canción"></select>
     <label class="button">Abrir…<input aria-label="Abrir una partitura" id="file" type="file" accept=".musicxml,.xml,.mxl,application/vnd.recordare.musicxml,application/xml"></label>
     <div id="views" class="choice" role="group" aria-label="Vista">
+      <button data-view="game" aria-pressed="false">Juego</button>
       <button data-view="score" aria-pressed="true">Partitura</button>
       <button data-view="falling" aria-pressed="false">Notas que caen</button>
     </div>
@@ -30,6 +31,36 @@
   <main>
     <div id="scroll"><div id="score"></div></div>
     <canvas id="falling" role="img" aria-label="Notas que caen hacia el teclado" hidden></canvas>
+    <div id="game" hidden>
+      <canvas id="level" role="img" aria-label="El juego"></canvas>
+      <button id="to-map">◀ Mapa</button>
+      <button id="listen-again" hidden>Oír otra vez</button>
+      <div id="map">
+        <div id="map-title">
+          <div id="games" role="group" aria-label="Juego">
+            <button data-game="platforms">Plataformas</button>
+            <button data-game="castle">El castillo</button>
+            <button data-game="boss">Duelo con el jefe</button>
+          </div>
+          <span id="total" role="img"></span>
+        </div>
+        <p id="game-help"></p>
+        <div id="levels"></div>
+        <h2>Personajes</h2>
+        <div id="characters"></div>
+      </div>
+      <div id="card" role="dialog" aria-labelledby="card-title" hidden>
+        <h2 id="card-title"></h2>
+        <div id="card-stars"></div>
+        <p id="card-text"></p>
+        <div id="card-new" hidden></div>
+        <div id="card-buttons">
+          <button id="card-map">Mapa</button>
+          <button id="again">Otra vez</button>
+          <button id="next-level" class="primary">Siguiente ▶</button>
+        </div>
+      </div>
+    </div>
   </main>
 
   <footer>
@@ -62,6 +93,6 @@
   <noscript>Esta página necesita JavaScript.</noscript>
   <script src="lib/opensheetmusicdisplay.min.js"></script>
   <!-- The CDN caches scripts for hours: raise ?v= here and in imports when they change. -->
-  <script type="module" src="practice.js?v=8"></script>
+  <script type="module" src="practice.js?v=9"></script>
 </body>
 </html>

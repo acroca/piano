@@ -16,6 +16,8 @@ const ECHO_LEVEL_IN_ATTACK = 0.3; // same, when other notes prove that there is 
 const KEY_REPEAT_S = 0.15; // nobody strikes the same key again this soon
 const FAINT = 0.1; // attacks this much weaker than the recent ones are ignored
 const SOUNDING_S = 1.5; // the harmonics of notes this recent are not reported as wrong notes
+const PLAYED_MAX = 4; // attacks remembered to find out where a lost player is
+const PLAYED_S = 6; // longer pauses between attacks start a new memory
 const HARMONICS = [12, 19, 24, 28, 31, 34, 36]; // semitones above the played note
 
 const isHarmonicOf = (midi, others) => others.some((m) => HARMONICS.includes(midi - m));
@@ -34,6 +36,11 @@ export class Follower {
   }
 
   goTo(index) {
+    this.played = []; // the last attacks: [{ keys, exact, time }]
+    this.#moveTo(index);
+  }
+
+  #moveTo(index) {
     this.index = index;
     this.heard = new Map(); // expected midi → time
     this.clean = true; // no mistakes in this step yet
@@ -61,6 +68,7 @@ export class Follower {
   press(midis, time) {
     if (this.finished) return null;
     this.#forgetOld(time);
+    this.#remember(midis, true, time);
     for (const expected of this.steps[this.index].midis) {
       if (midis.some((midi) => this.#matches(midi, expected))) this.heard.set(expected, time);
     }
@@ -77,6 +85,7 @@ export class Follower {
 
     this.#forgetOld(time);
     const struck = [...fresh].filter(([midi, s]) => s >= (midi < LOW ? HEARD_LOW : HEARD) * total).map(([midi]) => midi);
+    this.#remember(struck, false, time);
     // A note hidden among harmonics counts only if no other key explains the sound better.
     const strays = [...fresh].filter(([midi]) => !this.#isExpected(midi) && !isHarmonicOf(midi, struck)).map(([, s]) => s);
     const hiddenLevel = Math.max(HEARD_HARMONIC * total, ...strays);
@@ -91,6 +100,46 @@ export class Follower {
       .filter(([midi, s]) => s >= (midi < LOW ? HEARD_LOW : WRONG) * total && !this.#isExpected(midi) && !isHarmonicOf(midi, sounding))
       .map(([midi]) => midi);
     return this.#conclude(wrong, piano >= PIANO_WRONG);
+  }
+
+  // Remembers an attack. "exact" is false for the microphone, which also hears harmonics.
+  #remember(keys, exact, time) {
+    const last = this.played.at(-1);
+    if (last && time - last.time > PLAYED_S) this.played = [];
+    if (last && time - last.time < KEY_REPEAT_S) last.keys = [...new Set([...last.keys, ...keys])];
+    else this.played.push({ keys, exact, time });
+    this.played = this.played.slice(-PLAYED_MAX);
+  }
+
+  // Whether an attack sounds like a step: most of its notes and nothing else.
+  #soundsLike({ keys, exact }, { midis }) {
+    const right = keys.filter((key) => midis.some((midi) => this.#matches(key, midi)));
+    const heard = midis.filter((midi) => right.some((key) => this.#matches(key, midi)));
+    const rest = keys.filter((key) => !right.includes(key));
+    return heard.length * 2 >= midis.length && rest.every((key) => !exact && isHarmonicOf(key, right));
+  }
+
+  // Finds out where a player who is lost has gone on playing, from the last attacks. Looks at the
+  // steps from "from" up to "to", and moves after the ones that were played. Returns how many
+  // attacks showed the place, or 0 if it is not clear or it is where the follower already is.
+  findPlayer(from, to) {
+    for (let count = this.played.length; count >= 2; count--) {
+      const attacks = this.played.slice(-count);
+      const places = [];
+      for (let next = from + count; next <= to; next++) {
+        const steps = this.steps.slice(next - count, next);
+        const varied = steps.some(({ midis }) => midis.join() !== steps[0].midis.join()); // not just one key repeated
+        if (varied && attacks.every((attack, i) => this.#soundsLike(attack, steps[i]))) places.push(next);
+      }
+      if (!places.length) continue;
+      if (count === 2 && places.length > 1) return 0;
+      const distance = (place) => Math.abs(place - this.index);
+      const place = places.reduce((best, p) => (distance(p) < distance(best) ? p : best));
+      if (place === this.index) return 0;
+      this.#moveTo(place);
+      return count;
+    }
+    return 0;
   }
 
   // Drops the notes of this step that were struck too long ago to be together with a new one.

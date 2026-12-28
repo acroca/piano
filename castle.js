@@ -1,8 +1,6 @@
-// The game of the castle: every monster carries the notes of a step, written on the staff over
-// it. Playing them defeats it. The names aren't shown, so that the player practises reading.
+// The game of the castle: every note of the score defeats a monster. The keys aren't shown, so that the player practises reading.
 import { drawMonster } from "./monsters.js?v=1";
-import { drawStar, FONT, mix, Scene } from "./scene.js?v=1";
-import { Staff } from "./staff.js?v=1";
+import { drawStar, FONT, mix, Scene, SHEET_TOP } from "./scene.js?v=3";
 
 const WALL_X = 205; // right side of the castle
 const SPACING_PX = 128; // between monsters
@@ -11,23 +9,15 @@ const NEXT_PX = 210; // the least distance that is left to the next one
 const SPEED_PX = 26; // per second
 const SHOT_S = 0.28;
 const FADE_S = 0.35;
-const MAX_SPACE_PX = 19; // between the lines of the staff
-const STAFF_TOP = 66;
+const MAX_SPACE_PX = 24; // between the lines of the staff
+const CASTLE_PX = 172; // with the character on it
 
 export class CastleGame extends Scene {
   onArrival = () => {}; // called when a monster reaches the wall
-  #staff;
-  #notes = []; // for each step: [{ hand, line, clef, name, beats }]
   #distance = START_PX; // from the wall to the current monster
   #shown = null; // the distance drawn, which follows the real one smoothly
   #arrived = false;
   #shot = null; // { index, x, start }: the last star that was thrown
-
-  setLevel(steps, describe, number) {
-    super.setLevel(steps, describe, number);
-    this.#notes = steps.map((step) => step.notes.map((note) => ({ ...note, hand: describe(note).hand })));
-    this.#staff = new Staff(this.#notes.flat());
-  }
 
   place(index, results) {
     super.place(index, results);
@@ -35,6 +25,12 @@ export class CastleGame extends Scene {
     this.#shown = null;
     this.#arrived = false;
     this.#shot = null;
+  }
+
+  moveTo(index, results) {
+    super.moveTo(index, results);
+    this.#distance = START_PX;
+    this.#arrived = false;
   }
 
   complete(index, result) {
@@ -53,41 +49,29 @@ export class CastleGame extends Scene {
     this.burst(110, this.ground - 190, 60, performance.now() / 1000);
   }
 
+  // On a low screen everything but the score is drawn smaller.
+  get #scale() {
+    return Math.min(1, Math.max(0.62, this.height / 760));
+  }
+
   draw(c, now, elapsed) {
+    const scale = this.#scale;
+    const right = this.width / scale;
     this.#march(elapsed);
-    this.drawScenery(c, now, 0);
-    this.drawGround(c, 0, this.width);
-    const top = this.ground - 105;
-    this.#staff.place(STAFF_TOP + 6, top - STAFF_TOP - 30, MAX_SPACE_PX);
-    const { space } = this.#staff;
-    c.fillStyle = "rgb(255 253 244 / 0.95)";
-    c.beginPath();
-    c.roundRect(12, STAFF_TOP, this.width - 24, this.#staff.height + 12, 16);
-    c.fill();
-    this.#staff.drawLines(c, 26, this.width - 26);
+    this.sheet.place(SHEET_TOP, this.ground - CASTLE_PX * scale - SHEET_TOP, this.width, MAX_SPACE_PX);
+    this.drawPaper(c);
+    this.drawGround(c);
+    this.drawSheet(c, now);
 
     c.save();
-    c.beginPath();
-    c.rect(12, STAFF_TOP, this.width - 24, this.#staff.height + 12);
-    c.clip();
-    for (let i = this.steps.length - 1; i >= this.current; i--) {
-      const x = this.#xOf(i);
-      if (x > this.width + 80) continue;
-      if (i === this.current) {
-        c.fillStyle = "rgb(255 214 64 / 0.55)";
-        c.beginPath();
-        c.roundRect(x - space * 2.2, STAFF_TOP + 4, space * 4.4, this.#staff.height + 4, 12);
-        c.fill();
-      }
-      this.#staff.drawNotes(c, x, this.#notes[i], i === this.current ? "#c01f3a" : "#22253a");
-    }
-    c.restore();
-
+    c.translate(0, this.ground);
+    c.scale(scale, scale);
+    c.translate(0, -this.ground);
     this.#drawCastle(c);
     this.drawHero(c, now, 110, this.ground - 92, { scale: 0.68, forward: 6 });
     for (let i = this.current; i < this.steps.length; i++) {
       const x = this.#xOf(i);
-      if (x > this.width + 80) break;
+      if (x > right + 80) break;
       const bump = i === this.current && this.#arrived && !this.still ? Math.abs(Math.sin(now * 5)) * -7 : 0;
       c.save();
       c.translate(x + bump, this.ground);
@@ -96,17 +80,18 @@ export class CastleGame extends Scene {
     }
     this.#drawShot(c, now);
     this.drawSparks(c, now);
-    if (this.won) this.#drawBanner(c);
+    if (this.won) this.#drawBanner(c, right / 2 + 60);
+    c.restore();
   }
 
-  // Where a monster is, and its notes.
+  // Where a monster is.
   #xOf(index) {
     return WALL_X + this.#shown + 34 + (index - this.current) * SPACING_PX;
   }
 
   // The monsters walk only while the game listens.
   #march(elapsed) {
-    if (this.active && this.current < this.steps.length) this.#distance = Math.max(0, this.#distance - SPEED_PX * elapsed);
+    if (this.active && this.playing === null && this.current < this.steps.length) this.#distance = Math.max(0, this.#distance - SPEED_PX * elapsed);
     this.#shown = this.#shown === null || this.still ? this.#distance : mix(this.#shown, this.#distance, Math.min(1, elapsed * 7));
     if (this.#distance > 0 || this.#arrived || this.current >= this.steps.length) return;
     this.#arrived = true;
@@ -158,7 +143,7 @@ export class CastleGame extends Scene {
     drawStar(c, mix(135, x, flight), y, 15, "#ffd23f", "#c98a00", flight * 9);
   }
 
-  #drawBanner(c) {
+  #drawBanner(c, x) {
     c.font = `900 40px ${FONT}`;
     c.textAlign = "center";
     c.textBaseline = "middle";
@@ -166,7 +151,7 @@ export class CastleGame extends Scene {
     c.lineJoin = "round";
     c.strokeStyle = "#8a3b00";
     c.fillStyle = "#ffd23f";
-    c.strokeText("¡Castillo a salvo!", this.width / 2 + 60, this.ground - 50);
-    c.fillText("¡Castillo a salvo!", this.width / 2 + 60, this.ground - 50);
+    c.strokeText("¡Castillo a salvo!", x, this.ground - 50);
+    c.fillText("¡Castillo a salvo!", x, this.ground - 50);
   }
 }

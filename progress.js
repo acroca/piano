@@ -25,7 +25,7 @@ export function barStarts(measures) {
 
 // Groups the steps by bar: [{ start, from, to }], where from and to are indexes of steps. Bars
 // where no step starts are left out.
-function splitBars(steps, bars) {
+export function splitBars(steps, bars) {
   return bars
     .map((start, i) => {
       const end = bars[i + 1] ?? Infinity;
@@ -33,11 +33,6 @@ function splitBars(steps, bars) {
       return { start, from, to: steps.findLastIndex((step) => step.start < end) + 1 };
     })
     .filter(({ from }) => from >= 0);
-}
-
-// The first step of the bar where a step is.
-export function startOfBar(steps, bars, index) {
-  return splitBars(steps, bars).find(({ from, to }) => index >= from && index < to)?.from ?? index;
 }
 
 // Cuts the steps of a level into short phrases of whole bars: [{ from, to }].

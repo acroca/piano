@@ -101,12 +101,11 @@ details input[type="range"] { width: 100%; max-width: 500px; height: 40px; }
 .game .bad { color: #ffb0a8; }
 .game details p { color: #c6caf5; }
 .game #source { color: #7dff9b; }
-.game #legend .left { color: #cfa5fa; }
-.game #legend .right { color: #8cc6ff; }
+.game #legend { display: none; } /* leaves more room for the score */
 
 #game, #level { position: absolute; inset: 0; width: 100%; height: 100%; }
 #to-map { position: absolute; top: 10px; left: 12px; }
-#listen-again { position: absolute; top: 72px; left: 12px; }
+#listen-again { position: absolute; top: 10px; left: 142px; }
 #map {
   position: absolute;
   inset: 0;

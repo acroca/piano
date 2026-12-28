@@ -1,34 +1,38 @@
 import { ChordListener, HISTORY_SIZE } from "./listener.js?v=3";
-import { Follower, TOGETHER_S } from "./follower.js?v=5";
+import { Follower, TOGETHER_S } from "./follower.js?v=6";
 import { FallingNotes } from "./falling.js?v=1";
-import { BossGame } from "./boss.js?v=2";
-import { CastleGame } from "./castle.js?v=1";
-import { PlatformGame } from "./platforms.js?v=1";
+import { BossGame } from "./boss.js?v=4";
+import { CastleGame } from "./castle.js?v=3";
+import { JumpGame } from "./jumps.js?v=1";
 import { showCard, showMap, unlocked } from "./map.js?v=1";
-import { barStarts, splitLevels, splitPhrases, Stars, starsFor, startOfBar } from "./progress.js?v=2";
+import { barStarts, splitBars, splitLevels, splitPhrases, Stars, starsFor } from "./progress.js?v=3";
 import { Keyboard } from "./keyboard.js?v=2";
 import { MidiInput, midiSupported } from "./midi.js?v=1";
-import { Score, midiName } from "./score.js?v=3";
+import { Score, midiName } from "./score.js?v=4";
+import { Sheet } from "./sheet.js?v=1";
 import { Synth } from "./synth.js?v=1";
 import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=3";
 
 const COLORS = { clean: "#13812f", corrected: "#c25a00", skipped: "#9a9aa0" };
 const LEVEL_SAMPLES = 2048;
 const CARD_DELAY_MS = 1500; // the character celebrates before the card with the stars
-const BOSS_BEAT_S = 0.6;
-const BOSS_MAX_NOTE_S = 1.2; // longer notes and rests are cut, so that the wait is short
+const DEMO_DELAY_MS = 500;
+const DEMO_BEAT_S = 0.6;
+const DEMO_MAX_NOTE_S = 1.2; // longer notes and rests are cut, so that the wait is short
 const BOSS_PAUSE_MS = 1300; // between a hit and the next phrase
-const ECHO_MS = 500; // the microphone still hears the last note of the boss for a while
+const ECHO_MS = 500; // the microphone still hears the last note of an example for a while
+const LOST_MISTAKES = 4; // wrong attacks in a row before the game helps
+const BOSS_HINT_MS = 9000; // without playing, before the boss shows the next key
 const WRONG_SHOWN_S = 1.5; // a wrong key stays on screen this long before reporting missing ones
 
 const $ = (id) => document.getElementById(id);
 const score = new Score($("score"));
 const keyboard = new Keyboard($("keyboard"));
 const falling = new FallingNotes($("falling"), keyboard, (index) => goTo(index));
-const games = { platforms: new PlatformGame($("level")), castle: new CastleGame($("level")), boss: new BossGame($("level")) };
+const games = { platforms: new JumpGame($("level")), castle: new CastleGame($("level")), boss: new BossGame($("level")) };
 const GAME_HELP = {
-  platforms: "Toca la nota de cada plataforma para saltar hasta la meta.",
-  castle: "Lee la nota de cada monstruo y tócala antes de que llegue.",
+  platforms: "Toca la nota que brilla para saltar hasta la meta.",
+  castle: "Lee la nota que brilla y tócala antes de que llegue el monstruo.",
   boss: "Escucha lo que toca el jefe y repítelo para vencerlo.",
 };
 const synth = new Synth();
@@ -39,8 +43,11 @@ let view = ["score", "falling"].includes(remembered("view")) ? remembered("view"
 let gameName = remembered("game") in games ? remembered("game") : "platforms";
 let game = games[gameName];
 let hinted = false; // whether the keys of the current step are shown in the castle and the duel
-let bossTurn = false; // while the boss plays, the player is not heard
-let bossTimer;
+let demoing = false; // while the game plays an example, the player is not heard
+let demoTimer;
+let hintTimer;
+let mistakes = 0; // wrong attacks since the last right step
+let guidedUntil = 0; // after helping, the keys are shown up to this step
 let bars = []; // where the bars of the song start, in beats
 let levels = []; // of the game, for this song and hand
 let level = null; // the one being played, or null on the map
@@ -150,7 +157,7 @@ function setView(newView) {
   $("game").hidden = view !== "game";
   $("scroll").inert = view !== "score";
   updateKeyboard();
-  silenceBoss();
+  stopDemo();
   game.running = false; // it runs only during a level
   if (changesSteps) restart(); // a level has only some of the steps
 }
@@ -189,9 +196,11 @@ function restart() {
 
 // Starts again from a step, forgetting the results from there on.
 function goTo(index) {
-  silenceBoss();
+  stopDemo();
   results = results.slice(0, index);
   if (index === 0) results = [];
+  mistakes = 0;
+  guidedUntil = 0;
   follower.goTo(index);
   clearTimeout(missingTimer);
   score.clearColors();
@@ -204,7 +213,9 @@ function goTo(index) {
   else if (view === "game") setStatus(listening ? GAME_HELP[gameName] : "Pulsa Empezar para jugar.");
   else if (listening) setStatus("Toca las notas marcadas.");
   else setStatus("Pulsa Empezar y ponte a tocar. Para saltar a otro punto, pulsa una nota.");
-  if (level && listening && gameName === "boss" && !follower.finished) playPhrase();
+  if (!level || !listening || follower.finished) return;
+  if (gameName === "boss") playDemo();
+  else hearPlayer();
 }
 
 function setResult(index, result) {
@@ -215,16 +226,17 @@ function setResult(index, result) {
 
 function skip() {
   if (follower.finished) return;
-  silenceBoss();
+  stopDemo();
   setResult(follower.index, "skipped");
   follower.goTo(follower.index + 1);
   clearTimeout(missingTimer);
+  mistakes = 0;
   setStatus("Saltada.");
   advance();
 }
 
 function onAttack(attack) {
-  if (bossTurn) return;
+  if (demoing) return;
   const result = follower.handle(attack);
   if (result) report(result);
 }
@@ -236,7 +248,7 @@ function onKeys(midis) {
     if (!useMidi) return;
     listenToMidi(); // the keyboard was behind a port that looked virtual
   }
-  if (bossTurn) return;
+  if (demoing) return;
   const time = performance.now() / 1000;
   const result = follower.press(midis, time);
   if (!result) return;
@@ -250,14 +262,23 @@ function onKeys(midis) {
 function report(result) {
   const step = steps[result.index];
   if (result.done) {
+    mistakes = 0;
     setResult(result.index, result.clean ? "clean" : "corrected");
     setStatus("✓ Bien", "good");
     advance();
     return;
   }
   if (level && result.wrong.length) {
+    if (followPlayer(result.index)) return;
+    mistakes++;
+    if (mistakes >= LOST_MISTAKES) {
+      help();
+      return;
+    }
     game.mistake();
     showHint();
+    setStatus(`Casi. Ahora toca ${step.notes.map((note) => describeKey(note).label).join(" y ")}.`, "bad");
+    return;
   }
   const parts = [];
   if (result.wrong.length) parts.push(`Sobra ${result.wrong.map(midiName).join(", ")}.`);
@@ -281,6 +302,7 @@ function markKeys(step) {
 function advance() {
   showPosition();
   if (level && gameName === "boss") continueDuel();
+  else if (level && listening && !follower.finished) hearPlayer();
   if (!follower.finished) return;
   if (level) finishLevel();
   else setStatus("Fin.", "good");
@@ -289,8 +311,9 @@ function advance() {
 function showPosition() {
   $("skip").disabled = !listening || follower.finished;
   hinted = false;
-  // Only the platforms show the keys from the beginning.
+  // Only the jumps show the keys from the beginning.
   markKeys(level && gameName !== "platforms" ? null : steps[follower.index]);
+  if (follower.index < guidedUntil) showHint();
   falling.show(follower.index);
   const mark = score.highlight(steps[follower.index]);
   if (!mark) return;
@@ -315,13 +338,30 @@ function prepareGame() {
   levels = splitLevels(steps, bars);
   steps = level ? steps.slice(level.from, level.to) : [];
   game = games[gameName];
-  if (level) game.setLevel(steps, describeKey, levels.findIndex(({ id }) => id === level.id));
-  if (level) games.boss.phrases = splitPhrases(steps, bars);
+  if (level) {
+    game.setLevel(steps, sheetOfLevel(), levels.findIndex(({ id }) => id === level.id));
+    game.bars = splitBars(steps, bars);
+    games.boss.phrases = splitPhrases(steps, bars);
+  }
   game.character = chosenCharacter();
   for (const each of Object.values(games)) each.running = Boolean(level) && each === game;
   $("map").hidden = Boolean(level);
   $("to-map").hidden = !level;
   if (!level) drawMap();
+}
+
+// The score of the level: whole bars, with their rests and tied notes.
+function sheetOfLevel() {
+  const first = bars.findLastIndex((start) => start <= steps[0].start);
+  const last = bars.findLastIndex((start) => start <= steps.at(-1).start);
+  const end = bars[last + 1] ?? Infinity;
+  const staff = staffOf[hand]();
+  const extras = score.extras.filter((extra) => extra.start >= bars[first] && extra.start < end && (staff === null || extra.staff === staff));
+  const withHand = (note) => ({ ...note, hand: isRightHand(note) ? "right" : "left" });
+  const sheetBars = bars.slice(first, last + 1).map((start, i) => ({
+    measures: score.measures.filter((measure) => measure.start >= start && measure.start < (bars[first + i + 1] ?? Infinity)),
+  }));
+  return new Sheet(steps.map((step) => ({ ...step, notes: step.notes.map(withHand) })), extras.map(withHand), sheetBars, end);
 }
 
 function chosenCharacter() {
@@ -355,7 +395,7 @@ function openMap() {
 const WON = { platforms: "¡Has llegado a la meta!", castle: "¡Has salvado el castillo!", boss: "¡Has vencido al jefe!" };
 
 function finishLevel() {
-  silenceBoss();
+  stopDemo();
   const won = starsFor(results);
   const before = unlocked(stars.total);
   stars.save(won, score.title, hand, gameName, level.id);
@@ -372,8 +412,52 @@ function finishLevel() {
 function resumePoint() {
   if (follower.finished) return follower.index;
   if (gameName === "boss") return game.phraseAt(follower.index).from;
-  return startOfBar(steps, bars, follower.index);
+  return barAt(follower.index).from;
 }
+
+const barAt = (index) => game.bars.find(({ from, to }) => index >= from && index < to);
+
+// --- When the player gets lost ---
+
+// If the last keys are those of another place nearby, the game goes there: the player may have
+// started the bar again, or gone on after a wrong key. Returns whether it has moved.
+function followPlayer(index) {
+  const bar = game.bars.indexOf(barAt(index));
+  const { from, to } =
+    gameName === "boss" ? game.phraseAt(index) : { from: game.bars[Math.max(0, bar - 1)].from, to: (game.bars[bar + 1] ?? game.bars[bar]).to };
+  const heard = follower.findPlayer(from, to);
+  if (!heard) return false;
+  const place = follower.index;
+  if (place > index) {
+    results[index] = "corrected";
+    for (let i = index + 1; i < place; i++) results[i] = i >= place - heard ? "clean" : "skipped";
+  }
+  moveGame(place);
+  setStatus("✓ Seguimos desde aquí", "good");
+  advance();
+  return true;
+}
+
+// Shows the game at another step, with the results before it.
+function moveGame(place) {
+  mistakes = 0;
+  results = results.slice(0, place);
+  score.clearColors();
+  results.forEach((result, i) => result && score.color(steps[i], COLORS[result]));
+  game.moveTo(place, results);
+}
+
+// Goes back to the start of the bar, plays it as an example and then shows its keys.
+function help() {
+  const place = resumePoint();
+  follower.goTo(place);
+  moveGame(place);
+  guidedUntil = demoEnd();
+  showPosition();
+  playDemo("No pasa nada. Escucha el compás otra vez.");
+}
+
+const demoEnd = () => (gameName === "boss" ? game.phraseAt(follower.index) : barAt(follower.index)).to;
 
 // Shows the keys of the current step. It no longer counts as played right the first time.
 function showHint() {
@@ -391,62 +475,69 @@ games.castle.onArrival = showHint;
 function continueDuel() {
   if (!listening || follower.finished) return;
   if (game.phraseAt(follower.index).from === follower.index) {
-    bossTurn = true;
-    bossTimer = setTimeout(playPhrase, BOSS_PAUSE_MS);
+    demoing = true;
+    demoTimer = setTimeout(() => playDemo(), BOSS_PAUSE_MS);
   } else {
     hearPlayer();
   }
 }
 
-// The boss plays the phrase that starts at the current step, on the drawn piano too.
-function playPhrase() {
-  silenceBoss();
-  bossTurn = true;
+// Plays the bar that starts at the current step, or the phrase of the boss, on the drawn piano too.
+function playDemo(message = "Escucha y mira las teclas.") {
+  stopDemo();
+  demoing = true;
   game.turn = "boss";
   $("listen-again").hidden = true;
-  setStatus("Escucha y mira las teclas.");
-  const { to } = game.phraseAt(follower.index);
+  setStatus(message);
+  const to = demoEnd();
   const playStep = (index) => {
     if (index === to) {
       game.playing = null;
-      bossTimer = setTimeout(startPlayerTurn, listening === "microphone" ? ECHO_MS : 0);
+      demoTimer = setTimeout(startPlayerTurn, listening === "microphone" ? ECHO_MS : 0);
       return;
     }
     const step = steps[index];
     const beats = index + 1 < to ? steps[index + 1].start - step.start : Math.max(...step.notes.map((note) => note.beats));
-    const seconds = Math.min(BOSS_MAX_NOTE_S, Math.max(0.25, beats * BOSS_BEAT_S));
+    const seconds = Math.min(DEMO_MAX_NOTE_S, Math.max(0.25, beats * DEMO_BEAT_S));
     game.playing = index;
     markKeys(step);
     synth.play(step.midis, seconds * 0.85);
-    bossTimer = setTimeout(() => {
+    demoTimer = setTimeout(() => {
       markKeys(null); // a gap, so that a repeated key is seen twice
-      bossTimer = setTimeout(playStep, seconds * 150, index + 1);
+      demoTimer = setTimeout(playStep, seconds * 150, index + 1);
     }, seconds * 850);
   };
-  playStep(follower.index);
+  // First a moment to stop playing and look.
+  demoTimer = setTimeout(playStep, DEMO_DELAY_MS, follower.index);
 }
 
 function hearPlayer() {
-  bossTurn = false;
+  demoing = false;
   game.turn = "player";
   $("listen-again").hidden = false;
+  clearTimeout(hintTimer);
+  if (gameName === "boss") hintTimer = setTimeout(showHint, BOSS_HINT_MS);
 }
 
 function startPlayerTurn() {
   hearPlayer();
-  if (hinted) markKeys(steps[follower.index]);
+  // The jumps always show the keys.
+  if (hinted || gameName === "platforms") markKeys(steps[follower.index]);
   setStatus("¡Te toca! Repítelo.");
 }
 
-function silenceBoss() {
-  clearTimeout(bossTimer);
-  bossTurn = false;
+function stopDemo() {
+  clearTimeout(demoTimer);
+  clearTimeout(hintTimer);
+  demoing = false;
+  game.playing = null;
   $("listen-again").hidden = true;
 }
 
 $("listen-again").addEventListener("click", () => {
   synth.unlock();
-  goTo(resumePoint()); // the boss plays the phrase, and the player repeats all of it
+  goTo(resumePoint());
+  if (gameName !== "boss") playDemo(); // goTo has already started the boss
 });
 
 for (const button of document.querySelectorAll("[data-game]")) {
@@ -582,7 +673,7 @@ function closeMicrophone() {
 function stop(message, className) {
   closeMicrophone();
   clearTimeout(missingTimer);
-  silenceBoss();
+  stopDemo();
   setListening(null);
   $("start").textContent = "Empezar";
   $("skip").disabled = true;

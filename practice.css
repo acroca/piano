@@ -49,10 +49,7 @@ main { position: relative; flex: 1; min-height: 0; }
 .good { color: #13692f; }
 .bad { color: #b01212; }
 
-#meter { position: relative; flex: 1; min-width: 100px; height: 16px; background: #e8e8ed; border-radius: 6px; overflow: hidden; }
 #source { flex: 1; font-weight: 600; color: #13692f; }
-#meter-fill { height: 100%; width: 0; background: #13692f; }
-#meter-mark { position: absolute; top: 0; width: 3px; height: 100%; background: #b01212; }
 details { position: relative; }
 details[open] > :not(summary) { display: block; }
 summary { min-height: 48px; line-height: 48px; cursor: pointer; }
@@ -60,7 +57,6 @@ details[open] { flex-basis: 100%; }
 details p { margin: 6px 0; font-size: 17px; color: #555; }
 details input[type="checkbox"] { width: 24px; height: 24px; vertical-align: -4px; }
 details .check { padding: 8px 0; }
-details input[type="range"] { width: 100%; max-width: 500px; height: 40px; }
 
 #piano { --left: #7a2fb8; --right: #0057b8; max-width: 1200px; margin: 0 auto 8px; }
 #keyboard { position: relative; height: clamp(90px, 15vh, 150px); }

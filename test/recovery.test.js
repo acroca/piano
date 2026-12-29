@@ -11,7 +11,7 @@ function play(keys, from = 0, steps = SONG.map((midi) => ({ midis: [midi] }))) {
   follower.goTo(from);
   keys.forEach((key, i) => {
     const result = follower.press([key].flat(), i);
-    if (result?.wrong.length) follower.findPlayer(0, steps.length);
+    if (!follower.findStart() && result?.wrong.length) follower.findPlayer(Math.max(0, follower.index - 4), steps.length);
   });
   return follower.index;
 }
@@ -26,6 +26,26 @@ assert.equal(play([60, 62], 7, twice), 7, "a doubtful place is not chosen");
 assert.equal(play([60, 62, 64], 7, twice), 3, "until another key makes it clear");
 
 const chords = [[48, 64], [65], [47, 67], [65], [48, 64], [62]].map((midis) => ({ midis }));
-assert.equal(play([[61], [48, 64], [65]], 4, chords), 2, "with two hands");
+assert.equal(play([[61], [48, 64], [65], [47, 67]], 4, chords), 3, "with two hands");
 assert.equal(play([[61], [48, 66], [47, 68]], 4, chords), 4, "a chord with other notes is not the step");
+// The first bars of the waltz. The left hand repeats B3 and D4 all the time.
+const G = 55;
+const BD = [59, 62];
+const waltz = [[71], [72], [74, G], BD, [76], [74, ...BD], [74, G], BD, [76], [74, ...BD], [74, G], BD, [79, ...BD], [83, G], BD, BD]
+  .map((midis) => ({ midis }));
+assert.equal(play([BD, BD], 8, waltz), 8, "repeating the left hand doesn't skip a part");
+assert.equal(play([BD, [79, ...BD]], 8, waltz), 8, "nor does playing a later part");
+assert.equal(play([[77], [74, ...BD], [74, G]], 8, waltz), 11, "but it goes on after one wrong key");
+assert.equal(play([[77], [74, G], BD], 8, waltz), 8, "two attacks are not enough to go back");
+assert.equal(play([[77], [74, G], BD, [76]], 8, waltz), 9, "three are");
+
+// Starting again from the beginning works wherever the player got lost.
+for (let lostAt = 3; lostAt < waltz.length; lostAt++) {
+  const keys = waltz.slice(0, 9).map(({ midis }) => midis);
+  for (let count = 3; count <= keys.length; count++) {
+    assert.equal(play(keys.slice(0, count), lostAt, waltz), count, `from step ${lostAt}, after ${count} steps`);
+  }
+}
+const twoVerses = [...SONG, ...SONG].map((midi) => ({ midis: [midi] }));
+assert.equal(play([64, 64, 65, 67], 15, twoVerses), 4, "the beginning is preferred to a passage like it");
 console.log("OK");

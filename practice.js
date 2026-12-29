@@ -1,5 +1,4 @@
-import { ChordListener, HISTORY_SIZE } from "./listener.js?v=3";
-import { Follower, TOGETHER_S } from "./follower.js?v=6";
+import { Follower, TOGETHER_S } from "./follower.js?v=8";
 import { FallingNotes } from "./falling.js?v=1";
 import { BossGame } from "./boss.js?v=4";
 import { CastleGame } from "./castle.js?v=3";
@@ -14,14 +13,13 @@ import { Synth } from "./synth.js?v=1";
 import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=3";
 
 const COLORS = { clean: "#13812f", corrected: "#c25a00", skipped: "#9a9aa0" };
-const LEVEL_SAMPLES = 2048;
 const CARD_DELAY_MS = 1500; // the character celebrates before the card with the stars
 const DEMO_DELAY_MS = 500;
 const DEMO_BEAT_S = 0.6;
 const DEMO_MAX_NOTE_S = 1.2; // longer notes and rests are cut, so that the wait is short
 const BOSS_PAUSE_MS = 1300; // between a hit and the next phrase
-const ECHO_MS = 500; // the microphone still hears the last note of an example for a while
 const LOST_MISTAKES = 4; // wrong attacks in a row before the game helps
+const MANY_MISTAKES = 7; // same, if the last ones may be the beginning of the level
 const BOSS_HINT_MS = 9000; // without playing, before the boss shows the next key
 const WRONG_SHOWN_S = 1.5; // a wrong key stays on screen this long before reporting missing ones
 
@@ -56,13 +54,11 @@ let steps = [];
 let results = []; // for each step: "clean", "corrected", "skipped" or undefined
 let follower = new Follower([]);
 let anyOctave = true; // accept the right notes in other octaves
-let listening = null; // null, "microphone" or "midi"
-let audio = null; // while using the microphone: { context, stream, analyser, samples, listener }
+let listening = false; // whether the keys of the player count
+let waiting = false; // Empezar was pressed without a keyboard: starts when there is one
 let midi = null; // a MidiInput, once the player has allowed it
-let useMidi = true;
 let lastWrong = -Infinity; // time of the last wrong MIDI key
 let missingTimer; // reports the missing notes of a chord if they don't arrive in time
-let minLevel = -60;
 
 // --- Songs ---
 
@@ -235,19 +231,10 @@ function skip() {
   advance();
 }
 
-function onAttack(attack) {
-  if (demoing) return;
-  const result = follower.handle(attack);
-  if (result) report(result);
-}
-
 function onKeys(midis) {
   $("last-key").textContent = `Última tecla recibida: ${midis.map(midiName).join(", ")}.`;
+  if (waiting) begin(); // the keyboard was behind a port that looked virtual
   if (!listening) return;
-  if (listening === "microphone") {
-    if (!useMidi) return;
-    listenToMidi(); // the keyboard was behind a port that looked virtual
-  }
   if (demoing) return;
   const time = performance.now() / 1000;
   const result = follower.press(midis, time);
@@ -255,12 +242,14 @@ function onKeys(midis) {
   clearTimeout(missingTimer);
   if (result.wrong.length) lastWrong = time;
   if (result.done || result.wrong.length) report(result);
+  else if (level && followPlayer(result)) return;
   else if (time - lastWrong > WRONG_SHOWN_S) missingTimer = setTimeout(report, TOGETHER_S * 1000, result);
 }
 
 // Shows what the follower said about the last notes.
 function report(result) {
   const step = steps[result.index];
+  if (level && followPlayer(result)) return;
   if (result.done) {
     mistakes = 0;
     setResult(result.index, result.clean ? "clean" : "corrected");
@@ -269,9 +258,8 @@ function report(result) {
     return;
   }
   if (level && result.wrong.length) {
-    if (followPlayer(result.index)) return;
     mistakes++;
-    if (mistakes >= LOST_MISTAKES) {
+    if (mistakes >= (follower.mayBeStarting ? MANY_MISTAKES : LOST_MISTAKES)) {
       help();
       return;
     }
@@ -379,7 +367,7 @@ function drawMap() {
   });
 }
 
-// Called from a tap, so that the microphone and the sound can start with it.
+// Called from a tap, so that the sound can start with it.
 function playLevel(index) {
   synth.unlock();
   level = levels[index];
@@ -420,22 +408,30 @@ const barAt = (index) => game.bars.find(({ from, to }) => index >= from && index
 // --- When the player gets lost ---
 
 // If the last keys are those of another place nearby, the game goes there: the player may have
-// started the bar again, or gone on after a wrong key. Returns whether it has moved.
-function followPlayer(index) {
+// started the level or the bar again, or gone on after a wrong key. Returns whether it has moved.
+function followPlayer({ index, wrong }) {
+  if (follower.findStart()) {
+    goOnFrom(follower.index);
+    return true;
+  }
+  if (!wrong.length) return false;
   const bar = game.bars.indexOf(barAt(index));
   const { from, to } =
     gameName === "boss" ? game.phraseAt(index) : { from: game.bars[Math.max(0, bar - 1)].from, to: (game.bars[bar + 1] ?? game.bars[bar]).to };
-  const heard = follower.findPlayer(from, to);
-  if (!heard) return false;
+  if (!follower.findPlayer(from, to)) return false;
   const place = follower.index;
   if (place > index) {
     results[index] = "corrected";
-    for (let i = index + 1; i < place; i++) results[i] = i >= place - heard ? "clean" : "skipped";
+    for (let i = index + 1; i < place; i++) results[i] = "clean"; // played while the game was behind
   }
+  goOnFrom(place);
+  return true;
+}
+
+function goOnFrom(place) {
   moveGame(place);
   setStatus("✓ Seguimos desde aquí", "good");
   advance();
-  return true;
 }
 
 // Shows the game at another step, with the results before it.
@@ -493,7 +489,7 @@ function playDemo(message = "Escucha y mira las teclas.") {
   const playStep = (index) => {
     if (index === to) {
       game.playing = null;
-      demoTimer = setTimeout(startPlayerTurn, listening === "microphone" ? ECHO_MS : 0);
+      startPlayerTurn();
       return;
     }
     const step = steps[index];
@@ -553,7 +549,7 @@ $("card-map").addEventListener("click", openMap);
 $("again").addEventListener("click", restart);
 $("next-level").addEventListener("click", () => playLevel(levels.findIndex(({ id }) => id === level.id) + 1));
 
-// --- Microphone and MIDI ---
+// --- MIDI ---
 
 $("start").addEventListener("click", () => {
   if (listening) {
@@ -564,92 +560,54 @@ $("start").addEventListener("click", () => {
   start();
 });
 
-const microphoneSupported = Boolean(navigator.mediaDevices?.getUserMedia && window.AudioContext); // false without HTTPS
-$("start").disabled = !microphoneSupported && !midiSupported();
+$("start").disabled = !midiSupported();
 
 async function start() {
   $("start").disabled = true;
-  // Safari only starts an AudioContext created inside the tap handler, before any await.
-  const context = microphoneSupported ? new AudioContext() : null;
-  context?.resume();
-  if (useMidi) await openMidi();
-  if (useMidi && midi?.keyboard) {
-    context?.close();
-    begin("midi");
-    return;
+  const allowed = await openMidi();
+  $("start").disabled = false;
+  if (!allowed) {
+    setStatus("No hay permiso para usar el teclado MIDI. Permítelo en los ajustes del navegador para esta página y pulsa Empezar.", "bad");
+  } else if (midi.keyboard) {
+    begin();
+  } else {
+    waiting = true;
+    setStatus("No se ha encontrado ningún teclado MIDI. Conéctalo y enciéndelo para empezar.", "bad");
   }
-  if (!context) {
-    $("start").disabled = false;
-    setStatus("No se ha encontrado ningún teclado MIDI, y este navegador no permite usar el micrófono.", "bad");
-    return;
-  }
-  let stream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
-    await context.resume();
-  } catch (error) {
-    context.close();
-    $("start").disabled = false;
-    setStatus(microphoneError(error), "bad");
-    return;
-  }
-  const analyser = context.createAnalyser();
-  analyser.fftSize = HISTORY_SIZE;
-  // Muted output: makes sure the browser runs the analyser without playing the piano on the speaker.
-  const mute = context.createGain();
-  mute.gain.value = 0;
-  context.createMediaStreamSource(stream).connect(analyser).connect(mute).connect(context.destination);
-  const listener = new ChordListener(context.sampleRate);
-  listener.minLevel = minLevel;
-  audio = { context, stream, analyser, listener, samples: new Float32Array(HISTORY_SIZE) };
-
-  const interrupted = () => context === audio?.context && stop("El micrófono se ha interrumpido. Pulsa Empezar para continuar.", "bad");
-  context.addEventListener("statechange", () => context.state !== "running" && interrupted());
-  stream.getAudioTracks()[0].addEventListener("ended", interrupted);
-  showAudioInfo();
-  begin("microphone");
-  requestAnimationFrame(update);
 }
 
-function begin(source) {
+function begin() {
+  waiting = false;
   navigator.wakeLock?.request("screen").catch(() => {}); // keep the screen on while playing
-  setListening(source);
+  setListening(true);
   $("start").textContent = "Parar";
-  $("start").disabled = false;
   if (steps.length && follower.finished) restart();
   else goTo(level ? resumePoint() : follower.index);
 }
 
-function setListening(source) {
-  listening = source;
-  for (const each of Object.values(games)) each.active = Boolean(source);
-  $("source").hidden = source !== "midi";
-  $("meter").hidden = source === "midi";
+function setListening(value) {
+  listening = value;
+  for (const each of Object.values(games)) each.active = value;
+  $("source").hidden = !value;
   showMidiInfo();
 }
 
-// Asks for MIDI only once. Without permission the microphone is still there.
+// Asks for MIDI only until the player allows it. Returns whether it is allowed.
 async function openMidi() {
-  if (midi || !midiSupported()) return;
+  if (midi) return true;
   try {
     midi = await MidiInput.open(onKeys, onMidiChange);
   } catch (error) {
     console.error(error);
   }
+  showMidiInfo();
+  return Boolean(midi);
 }
 
 function onMidiChange() {
   showMidiInfo();
-  if (listening === "microphone" && useMidi && midi.keyboard) listenToMidi();
-  else if (listening === "midi" && !midi.keyboard) stop("El teclado MIDI se ha desconectado. Conéctalo y pulsa Empezar.", "bad");
-}
-
-// Changes from the microphone to MIDI without losing the place in the score.
-function listenToMidi() {
-  closeMicrophone();
-  setListening("midi");
+  if (waiting && midi.keyboard) begin();
+  else if (listening && !midi.keyboard) stop("El teclado MIDI se ha desconectado. Conéctalo y pulsa Empezar.", "bad");
 }
 
 function showMidiInfo() {
@@ -660,65 +618,14 @@ function showMidiInfo() {
 }
 showMidiInfo();
 
-function closeMicrophone() {
-  if (!audio) return;
-  const { context, stream } = audio;
-  audio = null;
-  stream.getTracks().forEach((track) => track.stop());
-  context.close();
-  $("meter-fill").style.width = "0";
-  $("audio-info").textContent = "El micrófono está apagado.";
-}
-
 function stop(message, className) {
-  closeMicrophone();
+  waiting = false;
   clearTimeout(missingTimer);
   stopDemo();
-  setListening(null);
+  setListening(false);
   $("start").textContent = "Empezar";
   $("skip").disabled = true;
   if (message) setStatus(message, className);
-}
-
-function update() {
-  if (!audio) return;
-  const { context, analyser, listener, samples } = audio;
-  const end = Math.round(context.currentTime * context.sampleRate);
-  analyser.getFloatTimeDomainData(samples);
-  listener.feed(samples, end, () => follower.expected(), onAttack);
-  $("meter-fill").style.width = `${meterPosition(levelDb(samples))}%`;
-  requestAnimationFrame(update);
-}
-
-function levelDb(samples) {
-  let sum = 0;
-  for (let i = samples.length - LEVEL_SAMPLES; i < samples.length; i++) sum += samples[i] ** 2;
-  return 10 * Math.log10(sum / LEVEL_SAMPLES + 1e-10);
-}
-
-const meterPosition = (level) => Math.min(100, Math.max(0, level + 100));
-
-function microphoneError(error) {
-  switch (error.name) {
-    case "NotAllowedError":
-      return "No hay permiso para usar el micrófono. En Safari, abre el menú de la página en la barra de direcciones, entra en los ajustes del sitio web, permite el micrófono y recarga la página.";
-    case "NotFoundError":
-      return "No se ha encontrado ningún micrófono en este dispositivo.";
-    case "NotReadableError":
-      return "Otra aplicación está usando el micrófono. Ciérrala y vuelve a pulsar Empezar.";
-    default:
-      return `No se ha podido abrir el micrófono (${error.name}: ${error.message}).`;
-  }
-}
-
-// Shows whether the device really applied the requested settings.
-function showAudioInfo() {
-  const settings = audio.stream.getAudioTracks()[0].getSettings();
-  const state = (value) => (value === undefined ? "sin datos" : value ? "activado" : "desactivado");
-  $("audio-info").textContent =
-    `${audio.context.sampleRate} Hz · Cancelación de eco: ${state(settings.echoCancellation)}` +
-    ` · Reducción de ruido: ${state(settings.noiseSuppression)}` +
-    ` · Ganancia automática: ${state(settings.autoGainControl)}`;
 }
 
 $("any-octave").addEventListener("change", () => {
@@ -726,22 +633,7 @@ $("any-octave").addEventListener("change", () => {
   follower.anyOctave = anyOctave;
 });
 
-$("use-midi").addEventListener("change", () => {
-  useMidi = $("use-midi").checked;
-  if (listening) stop("Pulsa Empezar para continuar.");
-});
-
 $("show-keyboard").addEventListener("change", updateKeyboard);
-
-$("min-level").value = minLevel;
-$("min-level").addEventListener("input", updateMinLevel);
-function updateMinLevel() {
-  minLevel = Number($("min-level").value);
-  if (audio) audio.listener.minLevel = minLevel;
-  $("min-level-value").textContent = `${minLevel} dB`;
-  $("meter-mark").style.left = `${meterPosition(minLevel)}%`;
-}
-updateMinLevel();
 
 // --- Startup ---
 
@@ -754,13 +646,13 @@ async function openLinkOrLastSong() {
     await openSong(remembered("last-song"));
   }
   if (!window.isSecureContext) {
-    setStatus("Esta página no usa HTTPS y el navegador no permite usar el micrófono ni el MIDI. ", "bad");
+    setStatus("Esta página no usa HTTPS y el navegador no permite usar el teclado MIDI. ", "bad");
     const link = document.createElement("a");
     link.href = location.href.replace(/^http:/, "https:");
     link.textContent = "Abrir la versión segura (HTTPS)";
     $("status").append(link);
   } else if ($("start").disabled) {
-    setStatus("Este navegador no permite usar el micrófono desde una página web. Actualiza Safari o iPadOS.", "bad");
+    setStatus("Este navegador no admite teclados MIDI. Usa la app del iPad o, en un ordenador, Chrome.", "bad");
   }
 }
 

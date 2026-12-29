@@ -31,7 +31,9 @@ assert.ok(late.done && !late.clean);
 f = chord();
 assert.deepEqual(f.press([48, 64, 67, 66], 0).wrong, [66], "an extra key spoils the chord");
 assert.equal(f.index, 0);
-assert.ok(f.press([48, 64, 67], 1).done);
+const retry = f.press([48, 64, 67], 1);
+assert.ok(retry.done && !retry.clean, "it goes on with the right keys, but not as clean");
+assert.ok(f.press([65], 2).clean);
 
 f = chord();
 assert.ok(f.press([36, 48, 76, 67], 0).done, "other octaves are accepted");

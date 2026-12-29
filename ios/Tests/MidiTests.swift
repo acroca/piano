@@ -13,6 +13,9 @@ final class MidiTests: XCTestCase {
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let page = try XCTUnwrap(scene.windows.first?.rootViewController as? PageController)
+        try await wait(for: "!!document.querySelector('#keyboard .key')", in: page)
+        // The page opens on the map of the games. The score shows which keys are wrong.
+        _ = try await page.webView.evaluateJavaScript("document.querySelector('[data-view=score]').click(); true")
         try await wait(for: "!!document.querySelector('#keyboard .key span')", in: page)
         _ = try await page.webView.evaluateJavaScript("document.getElementById('start').click(); true")
         try await wait(for: "document.getElementById('source').textContent.includes('CASIO')", in: page)

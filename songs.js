@@ -3,6 +3,7 @@ const KEY = "songs";
 const BUILT_IN = [
   { id: "waltz", title: "Waltz", url: "scores/waltz.musicxml?v=2" },
   { id: "ode-to-joy", title: "Himno a la alegría", url: "scores/ode-to-joy.musicxml" },
+  { id: "jingle-bells", title: "Dulce Navidad", url: "scores/jingle-bells.musicxml" },
 ];
 
 // The waltz was first shared as a file with two wrong notes. Copies saved then are left out, so

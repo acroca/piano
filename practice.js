@@ -11,7 +11,7 @@ import { MidiInput, midiSupported } from "./midi.js?v=1";
 import { Score, midiName } from "./score.js?v=4";
 import { Sheet } from "./sheet.js?v=1";
 import { Synth } from "./synth.js?v=1";
-import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=3";
+import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=4";
 
 const COLORS = { clean: "#13812f", corrected: "#c25a00", skipped: "#9a9aa0" };
 const LEVEL_SAMPLES = 2048;

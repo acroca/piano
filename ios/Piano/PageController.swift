@@ -22,7 +22,6 @@ final class PageController: UIViewController {
         scripts.addScriptMessageHandler(self, contentWorld: .page, name: "midi")
         webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
-        webView.uiDelegate = self
         webView.scrollView.bounces = false
         fill(with: webView)
         addFailure()
@@ -146,7 +145,7 @@ extension PageController: WKScriptMessageHandlerWithReply {
     }
 }
 
-extension PageController: WKNavigationDelegate, WKUIDelegate {
+extension PageController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         guard (error as NSError).code != NSURLErrorCancelled else { return }
         webView.isHidden = true
@@ -156,13 +155,5 @@ extension PageController: WKNavigationDelegate, WKUIDelegate {
     // iPadOS closes the page to free memory while the app is in the background.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         load()
-    }
-
-    // The system already asks for permission to use the microphone.
-    func webView(
-        _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
-        type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void
-    ) {
-        decisionHandler(origin.host == Self.page.host && type == .microphone ? .grant : .deny)
     }
 }

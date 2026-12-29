@@ -1,5 +1,5 @@
 import { ChordListener, HISTORY_SIZE } from "./listener.js?v=3";
-import { Follower, TOGETHER_S } from "./follower.js?v=6";
+import { Follower, TOGETHER_S } from "./follower.js?v=7";
 import { FallingNotes } from "./falling.js?v=1";
 import { BossGame } from "./boss.js?v=4";
 import { CastleGame } from "./castle.js?v=3";
@@ -22,6 +22,7 @@ const DEMO_MAX_NOTE_S = 1.2; // longer notes and rests are cut, so that the wait
 const BOSS_PAUSE_MS = 1300; // between a hit and the next phrase
 const ECHO_MS = 500; // the microphone still hears the last note of an example for a while
 const LOST_MISTAKES = 4; // wrong attacks in a row before the game helps
+const MANY_MISTAKES = 7; // same, if the last ones may be the beginning of the level
 const BOSS_HINT_MS = 9000; // without playing, before the boss shows the next key
 const WRONG_SHOWN_S = 1.5; // a wrong key stays on screen this long before reporting missing ones
 
@@ -255,12 +256,14 @@ function onKeys(midis) {
   clearTimeout(missingTimer);
   if (result.wrong.length) lastWrong = time;
   if (result.done || result.wrong.length) report(result);
+  else if (level && followPlayer(result)) return;
   else if (time - lastWrong > WRONG_SHOWN_S) missingTimer = setTimeout(report, TOGETHER_S * 1000, result);
 }
 
 // Shows what the follower said about the last notes.
 function report(result) {
   const step = steps[result.index];
+  if (level && followPlayer(result)) return;
   if (result.done) {
     mistakes = 0;
     setResult(result.index, result.clean ? "clean" : "corrected");
@@ -269,9 +272,8 @@ function report(result) {
     return;
   }
   if (level && result.wrong.length) {
-    if (followPlayer(result.index)) return;
     mistakes++;
-    if (mistakes >= LOST_MISTAKES) {
+    if (mistakes >= (follower.mayBeStarting ? MANY_MISTAKES : LOST_MISTAKES)) {
       help();
       return;
     }
@@ -420,22 +422,30 @@ const barAt = (index) => game.bars.find(({ from, to }) => index >= from && index
 // --- When the player gets lost ---
 
 // If the last keys are those of another place nearby, the game goes there: the player may have
-// started the bar again, or gone on after a wrong key. Returns whether it has moved.
-function followPlayer(index) {
+// started the level or the bar again, or gone on after a wrong key. Returns whether it has moved.
+function followPlayer({ index, wrong }) {
+  if (follower.findStart()) {
+    goOnFrom(follower.index);
+    return true;
+  }
+  if (!wrong.length) return false;
   const bar = game.bars.indexOf(barAt(index));
   const { from, to } =
     gameName === "boss" ? game.phraseAt(index) : { from: game.bars[Math.max(0, bar - 1)].from, to: (game.bars[bar + 1] ?? game.bars[bar]).to };
-  const heard = follower.findPlayer(from, to);
-  if (!heard) return false;
+  if (!follower.findPlayer(from, to)) return false;
   const place = follower.index;
   if (place > index) {
     results[index] = "corrected";
-    for (let i = index + 1; i < place; i++) results[i] = i >= place - heard ? "clean" : "skipped";
+    for (let i = index + 1; i < place; i++) results[i] = "clean"; // played while the game was behind
   }
+  goOnFrom(place);
+  return true;
+}
+
+function goOnFrom(place) {
   moveGame(place);
   setStatus("✓ Seguimos desde aquí", "good");
   advance();
-  return true;
 }
 
 // Shows the game at another step, with the results before it.

@@ -36,7 +36,7 @@ export class Follower {
   }
 
   goTo(index) {
-    this.played = []; // the last attacks: [{ keys, exact, time }]
+    this.played = []; // the last attacks: [{ keys, exact, time, wrong }]
     this.#moveTo(index);
   }
 
@@ -111,35 +111,66 @@ export class Follower {
     this.played = this.played.slice(-PLAYED_MAX);
   }
 
-  // Whether an attack sounds like a step: most of its notes and nothing else.
+  // Whether an attack sounds like a step: all its notes and nothing else. The microphone can miss
+  // some of them, so half is enough there.
   #soundsLike({ keys, exact }, { midis }) {
     const right = keys.filter((key) => midis.some((midi) => this.#matches(key, midi)));
     const heard = midis.filter((midi) => right.some((key) => this.#matches(key, midi)));
     const rest = keys.filter((key) => !right.includes(key));
-    return heard.length * 2 >= midis.length && rest.every((key) => !exact && isHarmonicOf(key, right));
+    return heard.length >= midis.length * (exact ? 1 : 0.5) && rest.every((key) => !exact && isHarmonicOf(key, right));
   }
 
-  // Finds out where a player who is lost has gone on playing, from the last attacks. Looks at the
-  // steps from "from" up to "to", and moves after the ones that were played. Returns how many
-  // attacks showed the place, or 0 if it is not clear or it is where the follower already is.
+  // Whether some attacks sound like the steps from one on. One key repeated is not enough.
+  #soundLike(attacks, from) {
+    const steps = this.steps.slice(from, from + attacks.length);
+    const varied = steps.some(({ midis }) => midis.join() !== steps[0].midis.join());
+    return varied && steps.length === attacks.length && attacks.every((attack, i) => this.#soundsLike(attack, steps[i]));
+  }
+
+  // Moves to the beginning if a player who was lost has started again. Some of the first notes can
+  // be right in the old place too, so this has to be tried after every attack. Returns whether it
+  // has moved.
+  findStart() {
+    for (let count = this.played.length; count > 2; count--) {
+      const attacks = this.played.slice(-count);
+      if (!attacks.some(({ wrong }) => wrong) || !this.#soundLike(attacks, 0)) continue;
+      if (this.index === count) return false;
+      this.#moveTo(count);
+      return true;
+    }
+    return false;
+  }
+
+  // Whether the last attacks may be the first ones of a player who starts again.
+  get mayBeStarting() {
+    return [1, 2].some((count) => {
+      const attacks = this.played.slice(-count);
+      return attacks.length === count && attacks.every((attack, i) => this.steps[i] && this.#soundsLike(attack, this.steps[i]));
+    });
+  }
+
+  // Finds out where a player who is lost has gone on playing, from the last attacks: back at some
+  // step from "from" on, or right after the step that went wrong, up to "to". It never leaves out
+  // other steps. Returns whether it has moved after the ones that were played.
   findPlayer(from, to) {
     for (let count = this.played.length; count >= 2; count--) {
       const attacks = this.played.slice(-count);
       const places = [];
-      for (let next = from + count; next <= to; next++) {
-        const steps = this.steps.slice(next - count, next);
-        const varied = steps.some(({ midis }) => midis.join() !== steps[0].midis.join()); // not just one key repeated
-        if (varied && attacks.every((attack, i) => this.#soundsLike(attack, steps[i]))) places.push(next);
+      const afterMistake = this.index + 1;
+      // Two attacks are enough only if they are exact and go on after the wrong one.
+      if (count === 2 && !attacks.every(({ exact }) => exact)) return false;
+      const first = count === 2 ? afterMistake : from;
+      for (let next = first + count; next <= Math.min(to, afterMistake + count); next++) {
+        if (this.#soundLike(attacks, next - count)) places.push(next);
       }
       if (!places.length) continue;
-      if (count === 2 && places.length > 1) return 0;
       const distance = (place) => Math.abs(place - this.index);
       const place = places.reduce((best, p) => (distance(p) < distance(best) ? p : best));
-      if (place === this.index) return 0;
+      if (place === this.index) return false;
       this.#moveTo(place);
-      return count;
+      return true;
     }
-    return 0;
+    return false;
   }
 
   // Drops the notes of this step that were struck too long ago to be together with a new one.
@@ -158,6 +189,7 @@ export class Follower {
     const result = { index: this.index, heard: [...this.heard.keys()], missing, wrong, done: !missing.length && !wrong.length };
 
     if (wrong.length) {
+      this.played.at(-1).wrong = true;
       this.heard = new Map(); // the whole step has to be played again
       if (!sure) return null;
       this.clean = false;

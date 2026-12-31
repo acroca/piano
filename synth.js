@@ -16,6 +16,31 @@ export class Synth {
     this.#context.resume();
   }
 
+  // Many short claps that start and end little by little.
+  applaud(seconds) {
+    if (this.#context?.state !== "running") return;
+    const { sampleRate, currentTime } = this.#context;
+    const buffer = this.#context.createBuffer(1, sampleRate * seconds, sampleRate);
+    const samples = buffer.getChannelData(0);
+    const clapLength = sampleRate * 0.02;
+    for (let clap = 0; clap < seconds * 90; clap++) {
+      const start = Math.floor(Math.random() * (samples.length - clapLength));
+      const part = start / samples.length;
+      const level = Math.min(1, part * 5, (1 - part) * 2) * (0.3 + Math.random() * 0.7);
+      for (let i = 0; i < clapLength; i++) samples[start + i] += (Math.random() * 2 - 1) * level * Math.exp((-5 * i) / clapLength);
+    }
+    const source = this.#context.createBufferSource();
+    source.buffer = buffer;
+    const filter = this.#context.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 1500;
+    filter.Q.value = 0.6;
+    const gain = this.#context.createGain();
+    gain.gain.value = 0.35;
+    source.connect(filter).connect(gain).connect(this.#output);
+    source.start(currentTime);
+  }
+
   play(midis, seconds) {
     if (this.#context?.state !== "running") return;
     const start = this.#context.currentTime + 0.01;

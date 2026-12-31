@@ -30,6 +30,11 @@ export class Follower {
     this.#moveTo(index);
   }
 
+  // Leaves the current step without playing it.
+  passBy() {
+    this.#moveTo(this.index + 1);
+  }
+
   // Keys that don't count, but may help to find out where the player is.
   ignore(midis, time) {
     this.#remember(midis, time);

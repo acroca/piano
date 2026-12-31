@@ -1,6 +1,6 @@
 // Run with: node test/progress.test.js
 import assert from "node:assert/strict";
-import { barStarts, Best, splitBars, splitLevels, splitPhrases, starsFor, Stars } from "../progress.js";
+import { barStarts, Best, splitBars, splitConcerts, splitLevels, splitPhrases, starsFor, Stars } from "../progress.js";
 
 const measures = (count) => Array.from({ length: count }, (_, i) => i * 4); // the starts of the bars
 const song = (count, midi) => Array.from({ length: count * 4 }, (_, i) => ({ start: i, midis: [midi(i)] }));
@@ -20,6 +20,13 @@ const single = splitLevels(song(3, (i) => i), measures(3));
 assert.deepEqual(ranges(single), [[0, 12]]);
 assert.ok(single[0].whole);
 assert.deepEqual(splitLevels([], measures(3)), []);
+
+const concerts = splitConcerts(song(20, (i) => i), measures(20));
+assert.deepEqual(ranges(concerts), [[0, 16], [0, 40], [0, 80]]);
+assert.deepEqual(concerts.map((c) => c.whole), [false, false, true]);
+assert.deepEqual(ranges(splitConcerts(song(8, (i) => i), measures(8))), [[0, 16], [0, 32]]);
+assert.deepEqual(ranges(splitConcerts(song(3, (i) => i), measures(3))), [[0, 12]]);
+assert.deepEqual(splitConcerts([], measures(3)), []);
 
 const bars = (...starts) => barStarts(starts.map((start) => ({ start })));
 assert.deepEqual(bars(0, 4, 8, 12), [0, 4, 8, 12]);

@@ -75,6 +75,20 @@ export function splitLevels(steps, bars) {
   });
 }
 
+// The concerts of a song: a short one, half of it and the whole song. Same result as splitLevels.
+export function splitConcerts(steps, bars) {
+  if (!steps.length) return [];
+  const ends = [LEVEL_BARS, Math.ceil(bars.length / 2)].filter((end, i, all) => end < bars.length && (!i || end > all[0]));
+  const concerts = ends.map((end) => ({ id: `first-${end}`, from: 0, to: steps.findLastIndex((step) => step.start < bars[end]) + 1 }));
+  concerts.push({ id: "whole", from: 0, to: steps.length });
+  return concerts
+    .filter(({ to }, i) => i === concerts.length - 1 || (to >= MIN_STEPS && to > (concerts[i - 1]?.to ?? 0) && to < steps.length))
+    .map((concert) => {
+      const whole = concert.id === "whole";
+      return { ...concert, whole, name: whole ? "Gran concierto" : concert.id === `first-${LEVEL_BARS}` ? "Ensayo" : "Media canción" };
+    });
+}
+
 // results: "clean", "corrected" or "skipped" for each step.
 export function starsFor(results) {
   const part = (...kinds) => results.filter((result) => kinds.includes(result)).length / results.length;

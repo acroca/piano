@@ -1,17 +1,18 @@
-import { Follower, TOGETHER_S } from "./follower.js?v=10";
+import { Follower, TOGETHER_S } from "./follower.js?v=11";
 import { FallingNotes } from "./falling.js?v=1";
 import { BossGame } from "./boss.js?v=6";
 import { CastleGame } from "./castle.js?v=5";
+import { ConcertGame } from "./concert.js?v=1";
 import { HUNT_LEVELS, HuntGame, huntStars } from "./hunt.js?v=1";
 import { JumpGame, TUMBLE_S } from "./jumps.js?v=3";
 import { showCard, showMap, unlocked } from "./map.js?v=3";
-import { barStarts, Best, splitBars, splitLevels, splitPhrases, Stars, starsFor } from "./progress.js?v=5";
+import { barStarts, Best, splitBars, splitConcerts, splitLevels, splitPhrases, Stars, starsFor } from "./progress.js?v=6";
 import { Keyboard } from "./keyboard.js?v=2";
 import { MidiInput, midiSupported } from "./midi.js?v=1";
 import { easyPresses } from "./press.js?v=2";
 import { Score, midiName } from "./score.js?v=4";
 import { Sheet } from "./sheet.js?v=3";
-import { Synth } from "./synth.js?v=1";
+import { Synth } from "./synth.js?v=2";
 import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=4";
 
 const COLORS = { clean: "#13812f", corrected: "#c25a00", skipped: "#9a9aa0" };
@@ -22,7 +23,8 @@ const DEMO_MAX_NOTE_S = 1.2; // longer notes and rests are cut, so that the wait
 const BOSS_PAUSE_MS = 1300; // between a hit and the next phrase
 const LOST_MISTAKES = 4; // wrong attacks in a row before the game helps
 const MANY_MISTAKES = 7; // same, if the last ones may be the beginning of the level
-const BOSS_HINT_MS = 9000; // without playing, before the boss shows the next key
+const HINT_MS = { boss: 9000, concert: 4000 }; // without playing, before the next key is shown
+const CONCERT_MISTAKES = 3; // wrong attacks on a step before the concert goes on without it
 const HUNT_KEYS = [48, 71]; // the keyboard of the hunt has at least these, however few notes there are
 const WRONG_SHOWN_S = 1.5; // a wrong key stays on screen this long before reporting missing ones
 
@@ -30,12 +32,13 @@ const $ = (id) => document.getElementById(id);
 const score = new Score($("score"));
 const keyboard = new Keyboard($("keyboard"));
 const falling = new FallingNotes($("falling"), keyboard, (index) => goTo(index));
-const games = { platforms: new JumpGame($("level")), castle: new CastleGame($("level")), boss: new BossGame($("level")), hunt: new HuntGame($("level")) };
+const games = { platforms: new JumpGame($("level")), castle: new CastleGame($("level")), boss: new BossGame($("level")), hunt: new HuntGame($("level")), concert: new ConcertGame($("level")) };
 const GAME_HELP = {
   platforms: "Toca la nota que brilla para saltar hasta la meta. Si fallas, te caes y empiezas el compás otra vez.",
   castle: "Lee la nota que brilla y tócala antes de que llegue el monstruo.",
   boss: "Escucha lo que toca el jefe y repítelo para vencerlo.",
   hunt: "¡Un minuto de caza! Toca cada nota antes de que se escape.",
+  concert: "Toca sin parar hasta el final y anima al público.",
 };
 const synth = new Synth();
 const stars = new Stars(gameStorage());
@@ -279,6 +282,13 @@ function report(result) {
   if (level && result.wrong.length) {
     mistakes++;
     if (gameName === "platforms") missed.add(result.index);
+    if (gameName === "concert") {
+      game.mistake();
+      if (mistakes < CONCERT_MISTAKES || follower.mayBeStarting) showHint();
+      else goOnWithout();
+      if (!follower.finished) setStatus(`¡Sigue! Ahora toca ${steps[follower.index].notes.map((note) => describeKey(note).label).join(" y ")}.`, "bad");
+      return;
+    }
     if (mistakes >= (follower.mayBeStarting ? MANY_MISTAKES : LOST_MISTAKES)) {
       help();
       return;
@@ -347,7 +357,7 @@ function setStatus(text, className = "") {
 // Keeps only the steps of the level, or none on the map.
 function prepareGame() {
   bars = barStarts(score.measures);
-  levels = gameName === "hunt" ? HUNT_LEVELS : splitLevels(steps, bars);
+  levels = gameName === "hunt" ? HUNT_LEVELS : (gameName === "concert" ? splitConcerts : splitLevels)(steps, bars);
   steps = level && gameName !== "hunt" ? steps.slice(level.from, level.to) : [];
   game = games[gameName];
   if (level && gameName === "hunt") {
@@ -359,6 +369,7 @@ function prepareGame() {
     games.boss.phrases = splitPhrases(steps, bars);
   }
   game.character = chosenCharacter();
+  games.concert.friends = unlocked(stars.total, stars.base);
   for (const each of Object.values(games)) each.running = Boolean(level) && each === game;
   $("map").hidden = Boolean(level);
   $("to-map").hidden = !level;
@@ -418,7 +429,7 @@ function openMap() {
   restart();
 }
 
-const WON = { platforms: "¡Has llegado a la meta!", castle: "¡Has salvado el castillo!", boss: "¡Has vencido al jefe!", hunt: "¡Se acabó el tiempo!" };
+const WON = { platforms: "¡Has llegado a la meta!", castle: "¡Has salvado el castillo!", boss: "¡Has vencido al jefe!", hunt: "¡Se acabó el tiempo!", concert: "¡Bravo! El público aplaude." };
 
 function finishLevel(won = starsFor(results), text) {
   stopDemo();
@@ -429,6 +440,7 @@ function finishLevel(won = starsFor(results), text) {
   // The last jump or throw ends before the celebration starts.
   cardTimer = setTimeout(() => {
     game.win();
+    if (gameName === "concert") synth.applaud(3.5);
     cardTimer = setTimeout(() => showCard({ stars: won, newCharacter, last: level.id === levels.at(-1).id, text }), CARD_DELAY_MS);
   }, 450);
 }
@@ -515,6 +527,16 @@ function fall(step) {
   setStatus(`¡Ay! Era ${step.notes.map((note) => describeKey(note).label).join(" y ")}. Empieza el compás otra vez.`, "bad");
 }
 
+// The concert never stops: it leaves a step that doesn't come out and shows the keys of the bar.
+function goOnWithout() {
+  const { index } = follower;
+  setResult(index, "skipped");
+  follower.passBy();
+  mistakes = 0;
+  guidedUntil = barAt(index).to;
+  advance();
+}
+
 // Goes back to the start of the bar, plays it as an example and then shows its keys.
 function help() {
   const place = resumePoint();
@@ -583,9 +605,9 @@ function playDemo(message = "Escucha y mira las teclas.") {
 function hearPlayer() {
   demoing = false;
   game.turn = "player";
-  $("listen-again").hidden = false;
+  $("listen-again").hidden = gameName === "concert"; // it goes on without stopping
   clearTimeout(hintTimer);
-  if (gameName === "boss") hintTimer = setTimeout(showHint, BOSS_HINT_MS);
+  if (gameName in HINT_MS) hintTimer = setTimeout(showHint, HINT_MS[gameName]);
 }
 
 function startPlayerTurn() {

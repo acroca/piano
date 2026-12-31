@@ -1,6 +1,6 @@
 // Draws the score of a level like a page of a notebook: the bars stay still, the notes have faces
 // and the page turns when all its bars have been played.
-import { drawStar, FONT } from "./scene.js?v=3";
+import { drawStar, FONT } from "./scene.js?v=4";
 
 const INK = "#22253a";
 const LINE = "#3b3f58";

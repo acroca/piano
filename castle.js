@@ -1,6 +1,6 @@
 // The game of the castle: every note of the score defeats a monster. The keys aren't shown, so that the player practises reading.
 import { drawMonster } from "./monsters.js?v=1";
-import { drawStar, FONT, mix, Scene, SHEET_TOP } from "./scene.js?v=3";
+import { drawStar, FONT, mix, Scene, SHEET_TOP } from "./scene.js?v=4";
 
 const WALL_X = 205; // right side of the castle
 const SPACING_PX = 128; // between monsters

@@ -1,5 +1,7 @@
 // The levels of a song in the game, the stars they earn and where they are kept. Free of UI code.
 const KEY = "stars";
+const BASE_KEY = "stars-base";
+const FIRST_GOALS = 75; // the stars that unlock the last of the first characters
 const LEVEL_BARS = 4;
 const PHRASE_STEPS = 3; // the boss plays whole bars until there are at least these steps
 const MIN_STEPS = 4; // shorter pieces join the level before them
@@ -85,6 +87,7 @@ export function starsFor(results) {
 export class Stars {
   #storage;
   #best; // { "song|hand|game|level": stars }
+  base; // the goals of the newer characters are counted from these stars
 
   constructor(storage) {
     this.#storage = storage;
@@ -92,6 +95,20 @@ export class Stars {
       this.#best = JSON.parse(storage?.getItem(KEY) ?? null) ?? {};
     } catch {
       this.#best = {};
+    }
+    this.base = this.#findBase();
+  }
+
+  // A player who already had more stars than the first goals finds all the newer ones still ahead.
+  #findBase() {
+    try {
+      const saved = Number(this.#storage?.getItem(BASE_KEY));
+      if (saved) return saved;
+      const base = Math.max(FIRST_GOALS, this.total);
+      this.#storage?.setItem(BASE_KEY, base);
+      return base;
+    } catch {
+      return Math.max(FIRST_GOALS, this.total);
     }
   }
 

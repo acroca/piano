@@ -1,15 +1,15 @@
-import { Follower, TOGETHER_S } from "./follower.js?v=8";
+import { Follower, TOGETHER_S } from "./follower.js?v=9";
 import { FallingNotes } from "./falling.js?v=1";
-import { BossGame } from "./boss.js?v=4";
-import { CastleGame } from "./castle.js?v=3";
-import { JumpGame } from "./jumps.js?v=1";
-import { showCard, showMap, unlocked } from "./map.js?v=1";
-import { barStarts, splitBars, splitLevels, splitPhrases, Stars, starsFor } from "./progress.js?v=3";
+import { BossGame } from "./boss.js?v=5";
+import { CastleGame } from "./castle.js?v=4";
+import { JumpGame, TUMBLE_S } from "./jumps.js?v=2";
+import { showCard, showMap, unlocked } from "./map.js?v=2";
+import { barStarts, splitBars, splitLevels, splitPhrases, Stars, starsFor } from "./progress.js?v=4";
 import { Keyboard } from "./keyboard.js?v=2";
 import { MidiInput, midiSupported } from "./midi.js?v=1";
 import { easyPresses } from "./press.js?v=2";
 import { Score, midiName } from "./score.js?v=4";
-import { Sheet } from "./sheet.js?v=1";
+import { Sheet } from "./sheet.js?v=2";
 import { Synth } from "./synth.js?v=1";
 import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=4";
 
@@ -30,7 +30,7 @@ const keyboard = new Keyboard($("keyboard"));
 const falling = new FallingNotes($("falling"), keyboard, (index) => goTo(index));
 const games = { platforms: new JumpGame($("level")), castle: new CastleGame($("level")), boss: new BossGame($("level")) };
 const GAME_HELP = {
-  platforms: "Toca la nota que brilla para saltar hasta la meta.",
+  platforms: "Toca la nota que brilla para saltar hasta la meta. Si fallas, te caes y empiezas el compás otra vez.",
   castle: "Lee la nota que brilla y tócala antes de que llegue el monstruo.",
   boss: "Escucha lo que toca el jefe y repítelo para vencerlo.",
 };
@@ -45,7 +45,9 @@ let hinted = false; // whether the keys of the current step are shown in the cas
 let demoing = false; // while the game plays an example, the player is not heard
 let demoTimer;
 let hintTimer;
-let mistakes = 0; // wrong attacks since the last right step
+let mistakes = 0; // wrong attacks since the last right step, or in the same bar of the jumps
+let missed = new Set(); // the steps of the jumps where the character has fallen
+let tumbleEnd = 0; // time when the character is back after a fall
 let guidedUntil = 0; // after helping, the keys are shown up to this step
 let bars = []; // where the bars of the song start, in beats
 let levels = []; // of the game, for this song and hand
@@ -184,6 +186,7 @@ const staffOf = { both: () => null, right: () => score.staves[0], left: () => sc
 function restart() {
   for (const button of document.querySelectorAll("[data-hand]")) button.setAttribute("aria-pressed", button.dataset.hand === hand);
   steps = score.steps(staffOf[hand]());
+  missed.clear();
   if (view === "game") prepareGame();
   follower = new Follower(steps);
   follower.anyOctave = anyOctave;
@@ -198,6 +201,7 @@ function goTo(index) {
   if (index === 0) results = [];
   mistakes = 0;
   guidedUntil = 0;
+  tumbleEnd = 0;
   follower.goTo(index);
   clearTimeout(missingTimer);
   score.clearColors();
@@ -238,6 +242,11 @@ function onKeys(midis) {
   if (!listening) return;
   if (demoing) return;
   const time = performance.now() / 1000;
+  if (time < tumbleEnd) {
+    follower.ignore(midis, time);
+    followPlayer({ index: follower.index, wrong: midis });
+    return;
+  }
   const result = follower.press(midis, time);
   if (!result) return;
   clearTimeout(missingTimer);
@@ -252,16 +261,21 @@ function report(result) {
   const step = steps[result.index];
   if (level && followPlayer(result)) return;
   if (result.done) {
-    mistakes = 0;
-    setResult(result.index, result.clean ? "clean" : "corrected");
+    if (!level || gameName !== "platforms" || result.index + 1 === barAt(result.index).to) mistakes = 0;
+    setResult(result.index, result.clean && !missed.has(result.index) ? "clean" : "corrected");
     setStatus("✓ Bien", "good");
     advance();
     return;
   }
   if (level && result.wrong.length) {
     mistakes++;
+    if (gameName === "platforms") missed.add(result.index);
     if (mistakes >= (follower.mayBeStarting ? MANY_MISTAKES : LOST_MISTAKES)) {
       help();
+      return;
+    }
+    if (gameName === "platforms") {
+      fall(step);
       return;
     }
     game.mistake();
@@ -354,7 +368,7 @@ function sheetOfLevel() {
 }
 
 function chosenCharacter() {
-  const available = unlocked(stars.total);
+  const available = unlocked(stars.total, stars.base);
   return available.find(({ id }) => id === remembered("character")) ?? available[0];
 }
 
@@ -362,7 +376,7 @@ function drawMap() {
   for (const button of document.querySelectorAll("[data-game]")) button.setAttribute("aria-pressed", button.dataset.game === gameName);
   $("game-help").textContent = GAME_HELP[gameName];
   const shown = levels.map(({ id, name, whole }) => ({ name, whole, stars: stars.get(score.title, hand, gameName, id) }));
-  showMap({ levels: shown, total: stars.total, chosen: chosenCharacter().id }, playLevel, (character) => {
+  showMap({ levels: shown, total: stars.total, base: stars.base, chosen: chosenCharacter().id }, playLevel, (character) => {
     remember("character", character.id);
     drawMap();
   });
@@ -386,9 +400,9 @@ const WON = { platforms: "¡Has llegado a la meta!", castle: "¡Has salvado el c
 function finishLevel() {
   stopDemo();
   const won = starsFor(results);
-  const before = unlocked(stars.total);
+  const before = unlocked(stars.total, stars.base);
   stars.save(won, score.title, hand, gameName, level.id);
-  const newCharacter = unlocked(stars.total).find((character) => !before.includes(character));
+  const newCharacter = unlocked(stars.total, stars.base).find((character) => !before.includes(character));
   setStatus(WON[gameName], "good");
   // The last jump or throw ends before the celebration starts.
   cardTimer = setTimeout(() => {
@@ -411,11 +425,14 @@ const barAt = (index) => game.bars.find(({ from, to }) => index >= from && index
 // If the last keys are those of another place nearby, the game goes there: the player may have
 // started the level or the bar again, or gone on after a wrong key. Returns whether it has moved.
 function followPlayer({ index, wrong }) {
-  if (follower.findStart()) {
+  const jumping = gameName === "platforms";
+  if (jumping ? follower.findStart(barAt(index).from, 0) : follower.findStart()) {
+    // The keys played during a fall count now.
+    for (let i = 0; i < follower.index; i++) results[i] ??= missed.has(i) ? "corrected" : "clean";
     goOnFrom(follower.index);
     return true;
   }
-  if (!wrong.length) return false;
+  if (!wrong.length || jumping) return false; // in the jumps, a wrong key always starts the bar again
   const bar = game.bars.indexOf(barAt(index));
   const { from, to } =
     gameName === "boss" ? game.phraseAt(index) : { from: game.bars[Math.max(0, bar - 1)].from, to: (game.bars[bar + 1] ?? game.bars[bar]).to };
@@ -438,10 +455,24 @@ function goOnFrom(place) {
 // Shows the game at another step, with the results before it.
 function moveGame(place) {
   mistakes = 0;
+  tumbleEnd = 0;
   results = results.slice(0, place);
   score.clearColors();
   results.forEach((result, i) => result && score.color(steps[i], COLORS[result]));
   game.moveTo(place, results);
+}
+
+// In the jumps, a wrong key makes the character fall and start the bar again.
+function fall(step) {
+  const place = resumePoint();
+  const falls = mistakes;
+  follower.returnTo(place);
+  moveGame(place);
+  mistakes = falls;
+  game.fallTo(place, results);
+  tumbleEnd = performance.now() / 1000 + TUMBLE_S;
+  showPosition();
+  setStatus(`¡Ay! Era ${step.notes.map((note) => describeKey(note).label).join(" y ")}. Empieza el compás otra vez.`, "bad");
 }
 
 // Goes back to the start of the bar, plays it as an example and then shows its keys.
@@ -449,6 +480,7 @@ function help() {
   const place = resumePoint();
   follower.goTo(place);
   moveGame(place);
+  if (gameName === "platforms") game.fallTo(place, results);
   guidedUntil = demoEnd();
   showPosition();
   playDemo("No pasa nada. Escucha el compás otra vez.");

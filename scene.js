@@ -1,6 +1,6 @@
 // What the games have in common: a canvas that is redrawn all the time, the notebook with the
 // score, sparks, the progress bar and the character. Each game extends Scene and draws the rest.
-import { drawCharacter } from "./characters.js?v=1";
+import { drawCharacter } from "./characters.js?v=2";
 
 export const FONT = "-apple-system, system-ui, sans-serif";
 export const FALL_S = 0.6; // the stumble after a wrong note
@@ -164,10 +164,12 @@ export class Scene {
   }
 
   // The character with its feet at a point. During a stumble it hops towards "forward" pixels.
-  drawHero(c, now, x, y, { scale = 0.72, air = false, forward = 16 } = {}) {
+  // tumbling: whether it is falling down, turned by "angle".
+  drawHero(c, now, x, y, { scale = 0.72, air = false, forward = 16, tumbling = false, angle = 0 } = {}) {
     const fall = (now - this.fell) / FALL_S;
-    const dizzy = fall < 1;
-    if (dizzy && !this.still) {
+    const stumbling = fall < 1;
+    const dizzy = stumbling || tumbling;
+    if (stumbling && !this.still) {
       x += Math.sin(fall * Math.PI) * forward;
       y -= Math.abs(Math.sin(fall * Math.PI * 2)) * 14;
     }
@@ -184,7 +186,12 @@ export class Scene {
     c.translate(x, y);
     const breath = air || this.still ? 0 : Math.sin(now * 4) * 0.025;
     c.scale(scale * (1 - breath), scale * (1 + breath) * (air ? 1.08 : 1));
-    if (dizzy) c.rotate(Math.sin(fall * Math.PI * 4) * 0.18);
+    if (stumbling) c.rotate(Math.sin(fall * Math.PI * 4) * 0.18);
+    if (angle) {
+      c.translate(0, -35); // around the middle of the body
+      c.rotate(angle);
+      c.translate(0, 35);
+    }
     drawCharacter(c, this.character, { t: this.still ? 1 : now, air, dizzy, happy: this.won });
     c.restore();
   }

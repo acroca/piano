@@ -1,6 +1,6 @@
 // The screens of the game around a level: the map with the levels and the characters, and the
 // card at the end of a level.
-import { CHARACTERS, drawCharacter } from "./characters.js?v=1";
+import { CHARACTERS, drawCharacter } from "./characters.js?v=2";
 
 const $ = (id) => document.getElementById(id);
 const PORTRAIT_PX = 84;
@@ -30,10 +30,13 @@ function portrait(character, locked) {
   return canvas;
 }
 
-export const unlocked = (total) => CHARACTERS.filter(({ stars }) => stars <= total);
+// The stars that unlock a character. base: where the goals of the newer ones are counted from.
+const goalOf = ({ stars, extra }, base) => stars ?? base + extra;
+
+export const unlocked = (total, base) => CHARACTERS.filter((character) => goalOf(character, base) <= total);
 
 // levels: [{ name, whole, stars }]. chosen: the id of the character in use.
-export function showMap({ levels, total, chosen }, onLevel, onCharacter) {
+export function showMap({ levels, total, base, chosen }, onLevel, onCharacter) {
   $("total").textContent = `★ ${total}`;
   $("total").ariaLabel = `${total} estrellas`;
   const next = levels.findIndex(({ stars }) => !stars); // the first level without stars
@@ -47,10 +50,11 @@ export function showMap({ levels, total, chosen }, onLevel, onCharacter) {
   );
   $("characters").replaceChildren(
     ...CHARACTERS.map((character) => {
-      const locked = character.stars > total;
-      const button = element("button", "character", portrait(character, locked), element("span", "", locked ? `★ ${character.stars}` : character.name));
+      const goal = goalOf(character, base);
+      const locked = goal > total;
+      const button = element("button", "character", portrait(character, locked), element("span", "", locked ? `★ ${goal}` : character.name));
       button.disabled = locked;
-      if (locked) button.ariaLabel = `Se desbloquea con ${character.stars} estrellas`;
+      if (locked) button.ariaLabel = `Se desbloquea con ${goal} estrellas`;
       button.setAttribute("aria-pressed", character.id === chosen);
       button.addEventListener("click", () => onCharacter(character));
       return button;

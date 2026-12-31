@@ -51,4 +51,14 @@ stars.save(1, "Waltz", "left", "castle", "0");
 stars.save(3, "Waltz", "right", "castle", "0");
 assert.equal(new Stars(storage).get("Waltz", "left", "castle", "0"), 2, "the best result is kept");
 assert.equal(new Stars(storage).total, 5);
+
+// The newer characters are always ahead, also for a player who already had many stars.
+assert.equal(new Stars(new Map()).base, 75);
+assert.equal(new Stars(storage).base, 75);
+const many = new Map([["stars", JSON.stringify({ a: 90, b: 30 })]]);
+const manyStorage = { getItem: (key) => many.get(key) ?? null, setItem: (key, value) => many.set(key, String(value)) };
+const rich = new Stars(manyStorage);
+assert.equal(rich.base, 120);
+rich.save(3, "Waltz", "left", "castle", "0");
+assert.equal(new Stars(manyStorage).base, 120, "and the goals don't move");
 console.log("OK");

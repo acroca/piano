@@ -25,6 +25,17 @@ export class Follower {
     this.#moveTo(index);
   }
 
+  // Goes back to a step after a mistake, without forgetting the last attacks.
+  returnTo(index) {
+    this.#moveTo(index);
+  }
+
+  // Keys that don't count, but may help to find out where the player is.
+  ignore(midis, time) {
+    this.#remember(midis, time);
+    this.played.at(-1).wrong = true;
+  }
+
   #moveTo(index) {
     this.index = index;
     this.heard = new Map(); // expected midi → time
@@ -76,15 +87,19 @@ export class Follower {
     return varied && steps.length === attacks.length && attacks.every((attack, i) => this.#soundsLike(attack, steps[i]));
   }
 
-  // Moves to the beginning if a player who was lost has started again. Some of the first notes can
+  // Moves to a step where a player who was lost may have started again: the beginning, or the
+  // first of "starts" that fits. Some of the first notes can
   // be right in the old place too, so this has to be tried after every attack. Returns whether it
   // has moved.
-  findStart() {
+  findStart(...starts) {
+    if (!starts.length) starts = [0];
     for (let count = this.played.length; count > 2; count--) {
       const attacks = this.played.slice(-count);
-      if (!attacks.some(({ wrong }) => wrong) || !this.#soundLike(attacks, 0)) continue;
-      if (this.index === count) return false;
-      this.#moveTo(count);
+      if (!attacks.some(({ wrong }) => wrong)) continue;
+      const start = starts.find((from) => this.#soundLike(attacks, from));
+      if (start === undefined) continue;
+      if (this.index === start + count) return false;
+      this.#moveTo(start + count);
       return true;
     }
     return false;

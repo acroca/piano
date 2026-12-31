@@ -1,23 +1,35 @@
 // The game of the jumps: the character goes from note to note along the score, and waits over the
 // one to play.
-import { drawStar, mix, Scene, SHEET_TOP } from "./scene.js?v=3";
+import { drawStar, mix, Scene, SHEET_TOP } from "./scene.js?v=4";
 
 const HERO_PX = 84; // room for the character over every row
 const MAX_SPACE_PX = 26; // between the lines of the staff
 const JUMP_S = 0.4;
+const DROP_S = 0.55; // falling out of the screen after a wrong note...
+const RETURN_S = 0.35; // ...and coming back from above
+export const TUMBLE_S = DROP_S + RETURN_S;
 
 export class JumpGame extends Scene {
   #jump = null; // { x, y, start }: where and when the last jump started
   #hero = null; // { x, y }
+  #tumble = null; // { x, y, start }: where and when it began to fall
 
   place(index, results) {
     super.place(index, results);
     this.#jump = null;
+    this.#tumble = null;
   }
 
   moveTo(index, results) {
     super.moveTo(index, results);
     this.#leap();
+  }
+
+  // Falls down after a wrong note, and appears again at another step.
+  fallTo(index, results) {
+    super.moveTo(index, results);
+    this.#jump = null;
+    if (this.#hero) this.#tumble = { ...this.#hero, start: performance.now() / 1000 };
   }
 
   complete(index, result) {
@@ -34,6 +46,7 @@ export class JumpGame extends Scene {
   }
 
   #leap() {
+    this.#tumble = null;
     if (this.#hero) this.#jump = { ...this.#hero, start: performance.now() / 1000 };
   }
 
@@ -42,9 +55,33 @@ export class JumpGame extends Scene {
     this.drawPaper(c);
     this.drawSheet(c, now);
     if (this.current >= this.steps.length) this.#drawFlag(c, now);
+    if (this.#tumble && now - this.#tumble.start < TUMBLE_S) this.#drawTumble(c, now);
+    else this.#drawJump(c, now);
+    this.drawSparks(c, now);
+  }
+
+  #drawJump(c, now) {
+    this.#tumble = null;
     const air = this.#moveHero(now);
     this.drawHero(c, now, this.#hero.x, this.#hero.y, { air });
-    this.drawSparks(c, now);
+  }
+
+  #drawTumble(c, now) {
+    const { x: fromX, y: fromY, start } = this.#tumble;
+    const { x, y } = this.sheet.spot(this.current);
+    this.#hero = { x, y };
+    const time = now - start;
+    if (this.still) {
+      this.drawHero(c, now, x, y, { tumbling: true });
+    } else if (time < DROP_S) {
+      const part = time / DROP_S;
+      // A small hop first, and then down out of the screen.
+      const down = (this.height + HERO_PX - fromY) * (1.4 * part * part - 0.4 * part);
+      this.drawHero(c, now, fromX, fromY + down, { tumbling: true, angle: part * 2 * Math.PI });
+    } else {
+      const part = (time - DROP_S) / RETURN_S;
+      this.drawHero(c, now, x, mix(0, y, part * part), { air: true });
+    }
   }
 
   // Returns whether the character is in the air.

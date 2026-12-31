@@ -83,37 +83,24 @@ export function starsFor(results) {
   return part("clean") >= GOOD ? 2 : 1;
 }
 
-// The best stars of every level, kept on this device.
-export class Stars {
+// The best result of every level, kept on this device.
+export class Best {
   #storage;
-  #best; // { "song|hand|game|level": stars }
-  base; // the goals of the newer characters are counted from these stars
+  #key;
+  #best; // { "song|hand|game|level": result }
 
-  constructor(storage) {
+  constructor(storage, key) {
     this.#storage = storage;
+    this.#key = key;
     try {
-      this.#best = JSON.parse(storage?.getItem(KEY) ?? null) ?? {};
+      this.#best = JSON.parse(storage?.getItem(key) ?? null) ?? {};
     } catch {
       this.#best = {};
-    }
-    this.base = this.#findBase();
-  }
-
-  // A player who already had more stars than the first goals finds all the newer ones still ahead.
-  #findBase() {
-    try {
-      const saved = Number(this.#storage?.getItem(BASE_KEY));
-      if (saved) return saved;
-      const base = Math.max(FIRST_GOALS, this.total);
-      this.#storage?.setItem(BASE_KEY, base);
-      return base;
-    } catch {
-      return Math.max(FIRST_GOALS, this.total);
     }
   }
 
   get total() {
-    return Object.values(this.#best).reduce((sum, stars) => sum + stars, 0);
+    return Object.values(this.#best).reduce((sum, result) => sum + result, 0);
   }
 
   // place: song, hand, game and level.
@@ -121,12 +108,34 @@ export class Stars {
     return this.#best[place.join("|")] ?? 0;
   }
 
-  // Keeps the stars only if they are the best so far.
-  save(stars, ...place) {
-    if (stars <= this.get(...place)) return;
-    this.#best[place.join("|")] = stars;
+  // Keeps the result only if it is the best so far.
+  save(result, ...place) {
+    if (result <= this.get(...place)) return;
+    this.#best[place.join("|")] = result;
     try {
-      this.#storage?.setItem(KEY, JSON.stringify(this.#best));
+      this.#storage?.setItem(this.#key, JSON.stringify(this.#best));
     } catch {} // without storage they last until the page is closed
+  }
+}
+
+export class Stars extends Best {
+  base; // the goals of the newer characters are counted from these stars
+
+  constructor(storage) {
+    super(storage, KEY);
+    this.base = this.#findBase(storage);
+  }
+
+  // A player who already had more stars than the first goals finds all the newer ones still ahead.
+  #findBase(storage) {
+    try {
+      const saved = Number(storage?.getItem(BASE_KEY));
+      if (saved) return saved;
+      const base = Math.max(FIRST_GOALS, this.total);
+      storage?.setItem(BASE_KEY, base);
+      return base;
+    } catch {
+      return Math.max(FIRST_GOALS, this.total);
+    }
   }
 }

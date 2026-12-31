@@ -1,15 +1,16 @@
-import { Follower, TOGETHER_S } from "./follower.js?v=9";
+import { Follower, TOGETHER_S } from "./follower.js?v=10";
 import { FallingNotes } from "./falling.js?v=1";
-import { BossGame } from "./boss.js?v=5";
-import { CastleGame } from "./castle.js?v=4";
-import { JumpGame, TUMBLE_S } from "./jumps.js?v=2";
-import { showCard, showMap, unlocked } from "./map.js?v=2";
-import { barStarts, splitBars, splitLevels, splitPhrases, Stars, starsFor } from "./progress.js?v=4";
+import { BossGame } from "./boss.js?v=6";
+import { CastleGame } from "./castle.js?v=5";
+import { HUNT_LEVELS, HuntGame, huntStars } from "./hunt.js?v=1";
+import { JumpGame, TUMBLE_S } from "./jumps.js?v=3";
+import { showCard, showMap, unlocked } from "./map.js?v=3";
+import { barStarts, Best, splitBars, splitLevels, splitPhrases, Stars, starsFor } from "./progress.js?v=5";
 import { Keyboard } from "./keyboard.js?v=2";
 import { MidiInput, midiSupported } from "./midi.js?v=1";
 import { easyPresses } from "./press.js?v=2";
 import { Score, midiName } from "./score.js?v=4";
-import { Sheet } from "./sheet.js?v=2";
+import { Sheet } from "./sheet.js?v=3";
 import { Synth } from "./synth.js?v=1";
 import { listSongs, readSong, saveSong, songFromLink } from "./songs.js?v=4";
 
@@ -22,20 +23,23 @@ const BOSS_PAUSE_MS = 1300; // between a hit and the next phrase
 const LOST_MISTAKES = 4; // wrong attacks in a row before the game helps
 const MANY_MISTAKES = 7; // same, if the last ones may be the beginning of the level
 const BOSS_HINT_MS = 9000; // without playing, before the boss shows the next key
+const HUNT_KEYS = [48, 71]; // the keyboard of the hunt has at least these, however few notes there are
 const WRONG_SHOWN_S = 1.5; // a wrong key stays on screen this long before reporting missing ones
 
 const $ = (id) => document.getElementById(id);
 const score = new Score($("score"));
 const keyboard = new Keyboard($("keyboard"));
 const falling = new FallingNotes($("falling"), keyboard, (index) => goTo(index));
-const games = { platforms: new JumpGame($("level")), castle: new CastleGame($("level")), boss: new BossGame($("level")) };
+const games = { platforms: new JumpGame($("level")), castle: new CastleGame($("level")), boss: new BossGame($("level")), hunt: new HuntGame($("level")) };
 const GAME_HELP = {
   platforms: "Toca la nota que brilla para saltar hasta la meta. Si fallas, te caes y empiezas el compás otra vez.",
   castle: "Lee la nota que brilla y tócala antes de que llegue el monstruo.",
   boss: "Escucha lo que toca el jefe y repítelo para vencerlo.",
+  hunt: "¡Un minuto de caza! Toca cada nota antes de que se escape.",
 };
 const synth = new Synth();
 const stars = new Stars(gameStorage());
+const records = new Best(gameStorage(), "records"); // notes caught in the hunt
 
 let hand = "both";
 let view = ["score", "falling"].includes(remembered("view")) ? remembered("view") : "game";
@@ -105,7 +109,6 @@ async function showSong(content) {
   $("hands").hidden = score.staves.length !== 2;
   if ($("hands").hidden) hand = "both";
   $("legend").hidden = $("hands").hidden;
-  keyboard.setRange(score.notes.map((n) => n.midi));
   level = null;
   restart();
   return true;
@@ -154,6 +157,7 @@ function setView(newView) {
   $("falling").hidden = view !== "falling";
   document.body.classList.toggle("game", view === "game");
   $("game").hidden = view !== "game";
+  showGameParts();
   $("scroll").inert = view !== "score";
   updateKeyboard();
   stopDemo();
@@ -186,6 +190,7 @@ const staffOf = { both: () => null, right: () => score.staves[0], left: () => sc
 function restart() {
   for (const button of document.querySelectorAll("[data-hand]")) button.setAttribute("aria-pressed", button.dataset.hand === hand);
   steps = score.steps(staffOf[hand]());
+  showGameParts();
   missed.clear();
   if (view === "game") prepareGame();
   follower = new Follower(steps);
@@ -214,7 +219,7 @@ function goTo(index) {
   else if (view === "game") setStatus(listening ? GAME_HELP[gameName] : "Pulsa Empezar para jugar.");
   else if (listening) setStatus("Toca las notas marcadas.");
   else setStatus("Pulsa Empezar y ponte a tocar. Para saltar a otro punto, pulsa una nota.");
-  if (!level || !listening || follower.finished) return;
+  if (!level || !listening || follower.finished) return; // the hunt has no steps, and goes on alone
   if (gameName === "boss") playDemo();
   else hearPlayer();
 }
@@ -241,6 +246,10 @@ function onKeys(midis) {
   if (waiting) begin(); // the keyboard was behind a port that looked virtual
   if (!listening) return;
   if (demoing) return;
+  if (level && gameName === "hunt") {
+    hunt(midis);
+    return;
+  }
   const time = performance.now() / 1000;
   if (time < tumbleEnd) {
     follower.ignore(midis, time);
@@ -338,10 +347,13 @@ function setStatus(text, className = "") {
 // Keeps only the steps of the level, or none on the map.
 function prepareGame() {
   bars = barStarts(score.measures);
-  levels = splitLevels(steps, bars);
-  steps = level ? steps.slice(level.from, level.to) : [];
+  levels = gameName === "hunt" ? HUNT_LEVELS : splitLevels(steps, bars);
+  steps = level && gameName !== "hunt" ? steps.slice(level.from, level.to) : [];
   game = games[gameName];
-  if (level) {
+  if (level && gameName === "hunt") {
+    game.setHunt(level, levels.indexOf(level));
+    game.record = records.get(...placeOf(level));
+  } else if (level) {
     game.setLevel(steps, sheetOfLevel(), levels.findIndex(({ id }) => id === level.id));
     game.bars = splitBars(steps, bars);
     games.boss.phrases = splitPhrases(steps, bars);
@@ -352,6 +364,17 @@ function prepareGame() {
   $("to-map").hidden = !level;
   if (!level) drawMap();
 }
+
+// What changes with the hunt: the keys of the keyboard, and the song and hands, which it doesn't use.
+function showGameParts() {
+  const hunting = view === "game" && gameName === "hunt";
+  document.body.classList.toggle("hunt", hunting);
+  if (hunting) keyboard.setRange([...HUNT_KEYS, ...(level?.notes ?? []).map((note) => note.midi)]);
+  else if (score.notes) keyboard.setRange(score.notes.map((note) => note.midi));
+}
+
+// Where the best results of a level are kept.
+const placeOf = ({ id }) => (gameName === "hunt" ? ["", "", gameName, id] : [score.title, hand, gameName, id]);
 
 // The score of the level: whole bars, with their rests and tied notes.
 function sheetOfLevel() {
@@ -375,7 +398,7 @@ function chosenCharacter() {
 function drawMap() {
   for (const button of document.querySelectorAll("[data-game]")) button.setAttribute("aria-pressed", button.dataset.game === gameName);
   $("game-help").textContent = GAME_HELP[gameName];
-  const shown = levels.map(({ id, name, whole }) => ({ name, whole, stars: stars.get(score.title, hand, gameName, id) }));
+  const shown = levels.map((each) => ({ name: each.name, whole: each.whole, stars: stars.get(...placeOf(each)), record: records.get(...placeOf(each)) }));
   showMap({ levels: shown, total: stars.total, base: stars.base, chosen: chosenCharacter().id }, playLevel, (character) => {
     remember("character", character.id);
     drawMap();
@@ -395,21 +418,38 @@ function openMap() {
   restart();
 }
 
-const WON = { platforms: "¡Has llegado a la meta!", castle: "¡Has salvado el castillo!", boss: "¡Has vencido al jefe!" };
+const WON = { platforms: "¡Has llegado a la meta!", castle: "¡Has salvado el castillo!", boss: "¡Has vencido al jefe!", hunt: "¡Se acabó el tiempo!" };
 
-function finishLevel() {
+function finishLevel(won = starsFor(results), text) {
   stopDemo();
-  const won = starsFor(results);
   const before = unlocked(stars.total, stars.base);
-  stars.save(won, score.title, hand, gameName, level.id);
+  stars.save(won, ...placeOf(level));
   const newCharacter = unlocked(stars.total, stars.base).find((character) => !before.includes(character));
   setStatus(WON[gameName], "good");
   // The last jump or throw ends before the celebration starts.
   cardTimer = setTimeout(() => {
     game.win();
-    cardTimer = setTimeout(() => showCard({ stars: won, newCharacter, last: level.id === levels.at(-1).id }), CARD_DELAY_MS);
+    cardTimer = setTimeout(() => showCard({ stars: won, newCharacter, last: level.id === levels.at(-1).id, text }), CARD_DELAY_MS);
   }, 450);
 }
+
+// --- The hunt ---
+
+function hunt(midis) {
+  const note = games.hunt.note;
+  const outcome = games.hunt.press(midis, (midi, expected) => follower.matches(midi, expected));
+  if (outcome === "caught") setStatus(`✓ ¡${note.name} cazado!`, "good");
+  else if (outcome === "wrong") setStatus(`Casi. Era ${note.name}.`, "bad");
+}
+
+games.hunt.onHint = (note) => keyboard.mark(note ? [{ midi: note.midi, hand: note.hand, label: note.name }] : []);
+
+games.hunt.onEnd = () => {
+  const { caught, record } = games.hunt;
+  records.save(caught, ...placeOf(level));
+  const count = caught === 1 ? "1 nota" : `${caught} notas`;
+  finishLevel(huntStars(caught), `Has cazado ${count}.${caught > record ? " ¡Nuevo récord!" : ` Tu récord es ${record}.`}`);
+};
 
 // The games never start in the middle of a bar, nor the boss in the middle of its phrase.
 function resumePoint() {

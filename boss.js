@@ -1,7 +1,7 @@
 // The duel: the boss plays a few steps of the song, which appear on the score, and the player
 // repeats them to hit it.
 import { drawBoss } from "./monsters.js?v=1";
-import { drawBar, drawStar, FONT, mix, Scene, SHEET_TOP } from "./scene.js?v=4";
+import { drawBar, drawStar, FONT, mix, Scene, SHEET_TOP } from "./scene.js?v=5";
 
 const SHOT_S = 0.35;
 const HURT_S = 0.8;

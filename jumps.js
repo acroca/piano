@@ -1,6 +1,6 @@
 // The game of the jumps: the character goes from note to note along the score, and waits over the
 // one to play.
-import { drawStar, mix, Scene, SHEET_TOP } from "./scene.js?v=4";
+import { drawStar, mix, Scene, SHEET_TOP } from "./scene.js?v=5";
 
 const HERO_PX = 84; // room for the character over every row
 const MAX_SPACE_PX = 26; // between the lines of the staff

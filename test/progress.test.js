@@ -1,6 +1,6 @@
 // Run with: node test/progress.test.js
 import assert from "node:assert/strict";
-import { barStarts, splitBars, splitLevels, splitPhrases, starsFor, Stars } from "../progress.js";
+import { barStarts, Best, splitBars, splitLevels, splitPhrases, starsFor, Stars } from "../progress.js";
 
 const measures = (count) => Array.from({ length: count }, (_, i) => i * 4); // the starts of the bars
 const song = (count, midi) => Array.from({ length: count * 4 }, (_, i) => ({ start: i, midis: [midi(i)] }));
@@ -61,4 +61,10 @@ const rich = new Stars(manyStorage);
 assert.equal(rich.base, 120);
 rich.save(3, "Waltz", "left", "castle", "0");
 assert.equal(new Stars(manyStorage).base, 120, "and the goals don't move");
+
+const records = new Best(storage, "records");
+records.save(12, "", "", "hunt", "treble-3");
+records.save(9, "", "", "hunt", "treble-3");
+assert.equal(new Best(storage, "records").get("", "", "hunt", "treble-3"), 12);
+assert.equal(new Stars(storage).total, 5, "the records are kept apart from the stars");
 console.log("OK");

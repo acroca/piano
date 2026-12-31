@@ -35,15 +35,16 @@ const goalOf = ({ stars, extra }, base) => stars ?? base + extra;
 
 export const unlocked = (total, base) => CHARACTERS.filter((character) => goalOf(character, base) <= total);
 
-// levels: [{ name, whole, stars }]. chosen: the id of the character in use.
+// levels: [{ name, whole, stars, record }]. chosen: the id of the character in use.
 export function showMap({ levels, total, base, chosen }, onLevel, onCharacter) {
   $("total").textContent = `★ ${total}`;
   $("total").ariaLabel = `${total} estrellas`;
   const next = levels.findIndex(({ stars }) => !stars); // the first level without stars
   $("levels").replaceChildren(
-    ...levels.map(({ name, whole, stars }, i) => {
+    ...levels.map(({ name, whole, stars, record }, i) => {
       const badge = element("span", "badge", whole ? "♛" : String(i + 1));
       const button = element("button", i === next ? "level next" : "level", badge, element("span", "", name), starRow(stars));
+      if (record) button.append(element("span", "record", `Récord: ${record}`));
       button.addEventListener("click", () => onLevel(i));
       return button;
     }),
@@ -63,10 +64,11 @@ export function showMap({ levels, total, base, chosen }, onLevel, onCharacter) {
 }
 
 // newCharacter: the one that these stars have just unlocked, if any.
-export function showCard({ stars, newCharacter, last }) {
+// text: what to say instead of how to win more stars.
+export function showCard({ stars, newCharacter, last, text }) {
   $("card-title").textContent = ["¡Casi!", "¡Conseguido!", "¡Muy bien!", "¡Fantástico!"][stars];
   $("card-stars").replaceChildren(starRow(stars));
-  $("card-text").textContent = [
+  $("card-text").textContent = text ?? [
     "Toca más notas sin saltarlas para ganar estrellas.",
     "Acierta más notas a la primera para ganar otra estrella.",
     "Te falta muy poco para las tres estrellas.",

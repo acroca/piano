@@ -1,6 +1,6 @@
 // Draws the score of a level like a page of a notebook: the bars stay still, the notes have faces
 // and the page turns when all its bars have been played.
-import { drawStar, FONT } from "./scene.js?v=4";
+import { drawStar, FONT } from "./scene.js?v=5";
 
 const INK = "#22253a";
 const LINE = "#3b3f58";
@@ -55,10 +55,12 @@ export class Sheet {
   #layout = ""; // what the last layout was made for
   #page = null;
   #turn = null; // { from, start }
+  #open; // whether it is only an empty staff, for loose notes
 
   // notes and extras: { start, hand, line, clef, name, written }. A rest is an extra without name.
   // bars: [{ measures: [{ start, number }] }]. A bar can have the notes before it as a measure.
-  constructor(steps, extras, bars, end) {
+  constructor(steps, extras, bars, end, { open = false } = {}) {
+    this.#open = open;
     this.#steps = steps;
     const notes = steps.flatMap((step) => step.notes);
     const sounding = (rest) => notes.some((n) => n.hand === rest.hand && n.start < rest.start + rest.written && n.start + n.beats > rest.start + 0.01);
@@ -141,6 +143,34 @@ export class Sheet {
     for (const line of this.#lines) line.unit = Math.min(room / sizeOf(line.bars), narrowest * MAX_STRETCH);
   }
 
+  // The right side of the clef.
+  get left() {
+    return MARGIN_PX + CLEF * this.space;
+  }
+
+  // Loose notes, on an open sheet.
+  noteY({ hand, line }) {
+    return this.#bottomOf(hand) - line * this.space;
+  }
+
+  drawNote(c, x, note, { face, hop = 0, glow = false, now = 0 }) {
+    const bottom = this.#bottomOf(note.hand);
+    if (glow) this.#drawGlow(c, x, { notes: [note] }, { [note.hand]: bottom }, now);
+    this.#drawLedgers(c, x, bottom, note.line, note.line);
+    c.save();
+    c.translate(0, -hop);
+    this.#drawVoices(c, x, bottom, [note], face === "singing" ? RED : INK, face, false);
+    c.restore();
+  }
+
+  #bottomOf(hand) {
+    let y = this.top;
+    for (const staff of this.#staves) {
+      if (staff.hand === hand) return y + staff.high * this.space;
+      y += (staff.high - staff.low + GAP) * this.space;
+    }
+  }
+
   // Where a step is on its page: { x, y }, with y at the top of its row. After the last step, the
   // place next to it.
   spot(index) {
@@ -191,7 +221,7 @@ export class Sheet {
   // Lines drawn by hand, clefs, bar lines and bar numbers.
   #drawStaves(c, { bars, end }, bottoms) {
     const { space } = this;
-    const right = Math.min(this.width - MARGIN_PX, end);
+    const right = this.#open ? this.width - MARGIN_PX : Math.min(this.width - MARGIN_PX, end);
     c.lineCap = "round";
     c.strokeStyle = LINE;
     c.lineWidth = Math.max(1.4, space * 0.085);
@@ -205,6 +235,7 @@ export class Sheet {
       }
       if (CLEFS[clef]) this.#drawOutline(c, CLEFS[clef], MARGIN_PX + space * 0.6, bottoms[hand], INK);
     }
+    if (this.#open) return;
     const hands = this.#staves.map(({ hand }) => hand);
     const top = bottoms[hands[0]] - 4 * space;
     const bottom = bottoms[hands.at(-1)];
@@ -274,23 +305,23 @@ export class Sheet {
   }
 
   // Notes with different lengths need their own stems, in opposite directions.
-  #drawVoices(c, x, bottom, notes, color, face) {
+  #drawVoices(c, x, bottom, notes, color, face, ledgers = true) {
     const lengths = [...new Set(notes.map((note) => note.written))];
     const voices = lengths.map((length) => notes.filter((note) => note.written === length).sort((a, b) => a.line - b.line));
     voices.sort((a, b) => b.at(-1).line - a.at(-1).line);
     voices.forEach((voice, i) => {
       const up = voices.length > 1 ? i === 0 : voice[0].line + voice.at(-1).line < 4;
-      this.#drawChord(c, x, bottom, voice, up, color, face);
+      this.#drawChord(c, x, bottom, voice, up, color, face, ledgers);
     });
   }
 
-  #drawChord(c, x, bottom, notes, up, color, face) {
+  #drawChord(c, x, bottom, notes, up, color, face, ledgers) {
     const { space } = this;
     const yOf = (line) => bottom - line * space;
     const lowest = notes[0].line;
     const highest = notes.at(-1).line;
     const { value, dots } = written(notes[0].written);
-    this.#drawLedgers(c, x, bottom, lowest, highest);
+    if (ledgers) this.#drawLedgers(c, x, bottom, lowest, highest);
 
     const side = up ? 1 : -1;
     c.strokeStyle = color;

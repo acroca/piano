@@ -43,13 +43,13 @@ export class Follower {
   }
 
   // Whether striking "midi" is a right way to play the expected note.
-  #matches(midi, expected) {
+  matches(midi, expected) {
     const distance = Math.abs(midi - expected);
     return distance === 0 || (this.anyOctave && distance % 12 === 0 && distance <= 24);
   }
 
   #isExpected(midi) {
-    return !this.finished && this.steps[this.index].midis.some((expected) => this.#matches(midi, expected));
+    return !this.finished && this.steps[this.index].midis.some((expected) => this.matches(midi, expected));
   }
 
   // Keys pressed at once. Returns { index, heard, missing, wrong, done, clean }, or null if there
@@ -59,7 +59,7 @@ export class Follower {
     this.#forgetOld(time);
     this.#remember(midis, time);
     for (const expected of this.steps[this.index].midis) {
-      if (midis.some((midi) => this.#matches(midi, expected))) this.heard.set(expected, time);
+      if (midis.some((midi) => this.matches(midi, expected))) this.heard.set(expected, time);
     }
     return this.#conclude(midis.filter((midi) => !this.#isExpected(midi)));
   }
@@ -75,8 +75,8 @@ export class Follower {
   // Whether an attack sounds like a step: all its notes and nothing else.
   #soundsLike({ keys }, { midis }) {
     return (
-      midis.every((midi) => keys.some((key) => this.#matches(key, midi))) &&
-      keys.every((key) => midis.some((midi) => this.#matches(key, midi)))
+      midis.every((midi) => keys.some((key) => this.matches(key, midi))) &&
+      keys.every((key) => midis.some((midi) => this.matches(key, midi)))
     );
   }
 

@@ -114,6 +114,11 @@ export class Scene {
     return this.results.length - 1 - this.results.findLastIndex((result) => result !== "clean");
   }
 
+  // The part of the bar over the score that is filled.
+  get progress() {
+    return this.current / this.steps.length;
+  }
+
   // --- Drawing ---
 
   // draw(c, now, elapsed) is what each game adds under the progress bar.
@@ -222,7 +227,7 @@ export class Scene {
     // Between the buttons and the streak.
     const barWidth = Math.min(360, this.width - BUTTONS_PX - STREAK_PX);
     const x = Math.max(BUTTONS_PX, (this.width - barWidth) / 2);
-    drawBar(c, x, 24, barWidth, this.current / this.steps.length, "#ffd23f");
+    drawBar(c, x, 24, barWidth, this.progress, "#ffd23f");
     if (this.streak < STREAK) return;
     c.font = `900 26px ${FONT}`;
     c.textAlign = "right";
